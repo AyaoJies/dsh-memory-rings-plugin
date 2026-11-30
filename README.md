@@ -39,6 +39,13 @@ A DeepSeek Harness plugin that records every turn into a local SQLite store, con
 git clone https://github.com/AyaoJies/dsh-memory-rings-plugin.git
 ```
 
+如果 `git clone` 长时间卡住或提示 `Connection was reset`，改用 SSH 端口 22（国内网络下通常可用）：
+If `git clone` hangs or reports `Connection was reset`, use SSH on port 22, which usually works behind restrictive networks:
+
+```bash
+git clone git@github.com:AyaoJies/dsh-memory-rings-plugin.git
+```
+
 ## 配置 · Configuration
 
 所有配置都在插件设置区里，保存在插件自己的数据库里，改完即时生效，不需要重启。
