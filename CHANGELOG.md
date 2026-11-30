@@ -1,0 +1,62 @@
+# 更新日志 · Changelog
+
+## 0.0.1 — 2026-11-30
+
+首个公开版本。
+First public release.
+
+**存储 · Storage**
+
+- 本地 SQLite（`node:sqlite`）存储，包含 `session` / `turn` / `step` / `tag` / `bucket` / `title_cache` / `meta` 表。
+- FTS5 全文索引（`trigram` 分词，不支持时回退 `unicode61`）。
+- 每轮一个事务：步骤 → 轮次 → 标签 → 计数。
+
+- Local SQLite (`node:sqlite`) store with `session` / `turn` / `step` / `tag` / `bucket` / `title_cache` / `meta` tables.
+- FTS5 full-text index (`trigram` tokenizer, `unicode61` fallback).
+- One transaction per turn: steps → turn → tags → counters.
+
+**写入 · Ingestion**
+
+- 从会话事件流（`turn/start` … `turn/end`）捕获轮次，不阻塞对话收尾。
+- 每轮生成模型摘要，失败时退化为规则摘要；标签由规则生成（工具名、文件类型、报错、待办）。
+
+- Turn capture from the session event feed (`turn/start` … `turn/end`) without blocking the turn.
+- Per-turn model summary with rule-based fallback; rule tags (tool names, file types, errors, TODOs).
+
+**汇总 · Rollups**
+
+- 小时 → 天 → 月 → 年，每级只读下一级。
+- 未闭合周期生成轻量的 `partial` 桶，闭合后用模型摘要覆盖。
+- 脏标记级联，五分钟维护定时器。
+
+- hour → day → month → year, each level reading only the level below.
+- Open periods produce cheap `partial` buckets; closed periods upgrade to model summaries.
+- Dirty-flag cascade and a five-minute maintenance timer.
+
+**工具 · Tools**
+
+- `memory_bucket_ymd`、`memory_hour`（≤ 24 小时；单小时区间附原文）、`memory_turn`。
+
+- `memory_bucket_ymd`, `memory_hour` (≤ 24 h; single-hour ranges include originals), `memory_turn`.
+
+**界面 · UI**
+
+- 全窗口数据浏览页：工作区 → 会话 → 子会话树、小时/天/月/年切换、原生时间选择器、结果按时间倒序、子会话行带归属标签。
+- 插件设置区：全局开关、按 provider 分组的模型选择器、token 预算、保留天数。
+- 对话标题栏的「记忆 开/关」胶囊。
+- 侧边栏底部的数据浏览入口。
+
+- Full-window data browser: workspace → session → sub-agent tree, hour/day/month/year switch, native time pickers, descending results, session attribution on sub-agent rows.
+- Plugin settings section: global switches, provider-grouped model picker, token budget, retention days.
+- Per-session "记忆 开/关" pill in the conversation header.
+- Sidebar foot entry that opens the browser.
+
+**已知缺口 · Known gaps**
+
+- 安装前的历史不回填。
+- 保留天数未执行清理。
+- 会话开关位于标题栏工具区，不在「···」菜单。
+
+- No historical backfill before installation.
+- Retention cleanup not enforced.
+- Session switch lives in the header utilities rather than the `···` menu.

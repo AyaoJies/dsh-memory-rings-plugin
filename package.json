@@ -1,0 +1,38 @@
+{
+  "name": "dsh-memory-rings",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "记忆年轮：把对话按小时/天/月/年逐级压缩成本地可检索记忆，并交给模型自行检索。Memory rings: condenses conversations by hour, day, month and year into a local searchable memory the model can query.",
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "memory",
+    "conversation-memory",
+    "sqlite"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}
