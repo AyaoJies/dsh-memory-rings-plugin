@@ -36,7 +36,7 @@ A DeepSeek Harness plugin that records every turn into a local SQLite store, con
 3. Refresh the window. A ring icon appears at the sidebar foot; the same data browser also opens from the plugin's settings section.
 
 ```bash
-git clone https://github.com/<your-account>/dsh-memory-rings.git
+git clone https://github.com/AyaoJies/dsh-memory-rings-plugin.git
 ```
 
 ## 配置 · Configuration
