@@ -45,6 +45,14 @@ If `git clone` hangs or reports `Connection was reset`, clone over SSH instead:
 git clone git@github.com:AyaoJies/dsh-memory-rings-plugin.git
 ```
 
+如果 22 端口也不通（部分网络会封），改走 SSH 的 443 端口：
+
+If port 22 is blocked too, use SSH over port 443:
+
+```bash
+git clone ssh://git@ssh.github.com:443/AyaoJies/dsh-memory-rings-plugin.git
+```
+
 ## 配置 · Configuration
 
 所有配置都在插件设置区里，保存在插件自己的数据库里，改完即时生效，不需要重启。
