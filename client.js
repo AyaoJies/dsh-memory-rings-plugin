@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.1.1'
+    const CLIENT_VERSION = '0.1.2'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -1558,23 +1558,21 @@ window.__ModuleLoader__.load({
     /* ---------------- registration ---------------- */
 
     /** The section slot is shared by every plugin page; hide unless the page is ours. */
-    function isForeignSubject(subject) {
-      if (!subject) return false
+    function isOurSubject(subject) {
+      // No subject at all: keep the section so a page shape change cannot make
+      // the settings unreachable.
+      if (!subject) return true
       try {
-        // Prefer an explicit package-like identifier; fall back to showing the
-        // section when nothing conclusive exists rather than hiding it by guess.
-        const candidates = [subject.packageName, subject.moduleName, subject.name, subject.package, subject.id]
-          .filter((value) => typeof value === 'string' && value.includes('/'))
-        if (candidates.length) return candidates.every((value) => !value.includes('memory-rings'))
         const text = JSON.stringify(subject)
-        return Boolean(text && text.includes('@deepseek-ai/') && !text.includes('memory-rings'))
+        if (!text) return false
+        return text.includes('memory-rings')
       } catch {
         return false
       }
     }
 
     function SettingsGate(props) {
-      if (isForeignSubject(props?.subject)) return null
+      if (!isOurSubject(props?.subject)) return null
       return h(SettingsSection, null)
     }
 

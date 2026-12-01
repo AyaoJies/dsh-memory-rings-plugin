@@ -1,5 +1,10 @@
 # 更新日志 · Changelog
 
+## 0.1.2 — 2026-12-01
+
+- 修复设置区出现在**其他插件**详情页的问题：之前只有「带斜杠的包名」才算数，于是子智能体等官方页面也被当成本插件，设置项串页显示。现在仅当页面主体确实指向本插件时才渲染。
+- Fixes the settings section leaking onto **other plugins'** detail pages: the old check only trusted slash-containing package names, so official pages were treated as ours. The section now renders only when the page subject really points at this plugin.
+
 ## 0.1.1 — 2026-12-01
 
 - README 增加「支持作者」区块，GitHub 首页与 npm 包页都能看到。
