@@ -683,12 +683,12 @@ window.__ModuleLoader__.load({
         const onKey = (event) => {
           if (event.key === 'Escape') setMenu(null)
         }
-        document.addEventListener('mousedown', close)
+        document.addEventListener('click', close)
         document.addEventListener('keydown', onKey)
         window.addEventListener('scroll', close, true)
         window.addEventListener('resize', close)
         return () => {
-          document.removeEventListener('mousedown', close)
+          document.removeEventListener('click', close)
           document.removeEventListener('keydown', onKey)
           window.removeEventListener('scroll', close, true)
           window.removeEventListener('resize', close)
