@@ -1,5 +1,25 @@
 # 更新日志 · Changelog
 
+## 0.1.0 — 2026-12-01
+
+首个正式版本，发布到 npm 与 GitHub。
+First stable release, published to npm and GitHub.
+
+- 每轮对话结束自动落库（用户输入、模型输出、工具调用与结果）。
+- Every turn is stored automatically: user input, model output, tool calls and results.
+- 小时 / 天 / 月 / 年四级汇总；未闭合的周期先用规则摘要，闭合后再升级为模型摘要。
+- Four-level rollups (hour, day, month, year); open periods use rule summaries and upgrade to model summaries once closed.
+- 四个检索工具：`memory_now`、`memory_bucket_ymd`、`memory_hour`、`memory_turn`，默认只查当前会话，跨会话需显式传 `includeOtherSessions`。
+- Four retrieval tools; lookups stay in the current session unless `includeOtherSessions` is passed explicitly.
+- 数据浏览页：工作区 → 会话 → 子会话树、按维度检索、轮次原文、右键删除记忆、刷新。
+- Data browser with workspace/session/sub-agent tree, per-dimension search, turn details, right-click delete and refresh.
+- 设置项：启用记忆、新建对话默认开启、生成汇总、允许检索、使用大模型生成摘要、摘要模型、单次摘要生成最大会话数量、每日 token 预算、保留天数。
+- Settings cover memory, defaults, rollups, retrieval, model summaries, model choice, per-pass cap, daily token budget and retention.
+- 预算耗尽或关闭模型摘要时，桶仍按规则生成，数据不会断档。
+- When the budget runs out or model summaries are off, buckets keep building from rules and no data is lost.
+- 支持从历史会话导入记忆（规则摘要，零 token）。
+- Supports importing memory from historical sessions (rule summaries, zero tokens).
+
 ## 0.0.24 — 2026-12-01
 
 - 「单次摘要生成数量」改名为「单次摘要生成最大会话数量（0=不限）」，设为 0 时不再限制每次升级的桶数量。

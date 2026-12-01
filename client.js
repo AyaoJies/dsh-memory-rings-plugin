@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.24'
+    const CLIENT_VERSION = '0.1.0'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
         ? '控制每次维护任务最多升级多少个历史桶（把规则摘要换成模型摘要）'
         : 'How many historical buckets a maintenance pass may upgrade from rule summaries to model summaries',
       retention: ZH ? '保留天数（0 = 永久）' : 'Retention days (0 = keep)',
-      useLlm: ZH ? '使用大模型生成记忆摘要' : 'Use a model for memory summaries',
+      useLlm: ZH ? '使用大模型生成记忆摘要（开启后需要消耗token）' : 'Use a model for memory summaries',
       saved: ZH ? '已保存' : 'Saved',
       sessions: ZH ? '会话' : 'Sessions',
       noSessions: ZH ? '还没有记录' : 'Nothing recorded yet',

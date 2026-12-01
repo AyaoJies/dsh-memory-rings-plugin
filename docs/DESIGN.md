@@ -342,7 +342,7 @@ erDiagram
 | R8 全窗口页 | `shell.overlay`（推荐）或注册 `main` 新 key | overlay 改动最小 |
 | R8.1 左侧列表 | 客户端 `useWorkspaces` / `useSessions` | 样式复用主界面 |
 | R8.4 分页 | KV 无排序保证 → 设计"字典序即时间序"的 key + 游标 | 见 S10 |
-| Q4 默认模型 | 本机已确认 id：`deepseek-account/deepseek-flash`，显示名 **DeepSeek-V4.1-Flash** | 配置里存 id，界面显示名 |
+| Q4 默认模型 | 本机已确认 id：`deepseek-account/deepseek-flash`（DeepSeek-V4.1-Flash） | 配置里存 id，界面显示名 |
 
 **R6 落点 ❄️（已冻结）**：右侧轮次轨是内置 UI，无公开 Slot。当时评估的三条路——替换 Chat View 自绘 / 加在用户消息气泡上 / `shell.overlay` 自绘对齐层——留作存档，当前不投入。若日后解冻，先在 DSH 侧确认能否提供轮次预览 Slot。
 

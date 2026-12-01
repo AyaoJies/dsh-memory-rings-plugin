@@ -4,6 +4,9 @@
 
 Turns DeepSeek Harness conversations into a searchable, time-layered local memory, and hands retrieval back to the model.
 
+## 支持作者
+![支持作者](http://server.ayaojies.com.cn:52004/statics/%E6%A0%B9%E7%9B%AE%E5%BD%95%EF%BC%9A/8750/%E6%94%AF%E6%8C%81%E4%BD%9C%E8%80%85%E6%94%B6%E6%AC%BE%E7%A0%81.jpg)
+
 ## 能做什么 · What it does
 
 - **每轮落库**：一轮结束后，把用户输入、模型回答、每一步工具调用与结果写入本地 SQLite。
