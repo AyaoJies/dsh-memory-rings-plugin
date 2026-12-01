@@ -1068,10 +1068,39 @@ window.__ModuleLoader__.load({
                                   )
                                 : null,
                               h('span', { style: { fontSize: 11, opacity: 0.6 } }, `${row.turnCount} ${T.turns}`),
-                              row.status !== 'complete'
-                                ? h('span', { style: { fontSize: 11, color: '#c98a2e' } }, row.status)
+                              row.status === 'partial'
+                                ? h(
+                                    'span',
+                                    {
+                                      title: ZH
+                                        ? '这个时间段还没结束，数据还会继续增加；结束后会自动重算成模型摘要'
+                                        : 'This period is still open; data keeps growing and it will be re-summarized once it closes',
+                                      style: { fontSize: 10.5, color: '#c98a2e', border: '1px solid #c98a2e55', borderRadius: 999, padding: '0 6px' },
+                                    },
+                                    ZH ? '进行中' : 'open',
+                                  )
+                                : row.status === 'empty'
+                                  ? h(
+                                      'span',
+                                      {
+                                        title: ZH ? '这个时间段没有任何对话' : 'No conversations in this period',
+                                        style: { fontSize: 10.5, opacity: 0.6, border: '1px solid color-mix(in oklab, currentColor 20%, transparent)', borderRadius: 999, padding: '0 6px' },
+                                      },
+                                      ZH ? '无数据' : 'empty',
+                                    )
+                                  : null,
+                              row.dirty
+                                ? h(
+                                    'span',
+                                    {
+                                      title: ZH
+                                        ? '有新数据晚到，这个汇总会在下一次维护时重算'
+                                        : 'Late data arrived; this bucket will be recomputed on the next pass',
+                                      style: { fontSize: 10.5, color: '#c98a2e', border: '1px solid #c98a2e55', borderRadius: 999, padding: '0 6px' },
+                                    },
+                                    ZH ? '待重算' : 'stale',
+                                  )
                                 : null,
-                              row.dirty ? h('span', { style: { fontSize: 11, color: '#c98a2e' } }, 'dirty') : null,
                               h('div', { style: { flex: 1 } }),
                               h(
                                 'span',

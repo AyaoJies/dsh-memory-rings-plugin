@@ -842,7 +842,7 @@ export function apply(ctx) {
     store.tx(() => {
       store.stmt.upsertBucket.run(
         sessionId, 'hour', bucketStart, bucketEnd, labelOf(bucketStart, 'hour'), TZ, Math.round(offsetAt(bucketStart) / 60000),
-        rows.length, closed || !force ? 'complete' : 'partial', summary, payload, tagCounts, JSON.stringify([]),
+        rows.length, closed ? 'complete' : 'partial', summary, payload, tagCounts, JSON.stringify([]),
         answer ? cfg.modelName() : 'heuristic', Date.now(), SCHEMA_VERSION,
       )
     })
@@ -882,7 +882,7 @@ export function apply(ctx) {
     store.tx(() => {
       store.stmt.upsertBucket.run(
         sessionId, 'day', dayStart, dayEnd, labelOf(dayStart, 'day'), TZ, Math.round(offsetAt(dayStart) / 60000),
-        turnCount, hours.length === 24 ? 'complete' : 'partial', answer || lines.slice(0, 500),
+        turnCount, addUnit(dayStart, 'day', 1) <= Date.now() ? 'complete' : 'partial', answer || lines.slice(0, 500),
         payload, JSON.stringify(tagCounts), JSON.stringify(hours.map((h) => labelOf(h.bucket_start, 'hour'))),
         answer ? cfg.modelName() : 'heuristic', Date.now(), SCHEMA_VERSION,
       )
