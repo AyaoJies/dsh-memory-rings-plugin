@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.17 — 2026-12-01
+
+- 新增设置「使用大模型生成记忆摘要」：关闭后不再发起任何模型调用，效果等同预算为 0。
+- New setting "Use a model for memory summaries": turning it off stops every model call, equivalent to a zero budget.
+- 关闭时隐藏「摘要模型」与「每日 token 预算」两项设置；开启才显示。
+- While it is off, the summary model and daily token budget controls are hidden; they appear again when it is on.
+
 ## 0.0.16 — 2026-12-01
 
 - 修好「新桶不生成」：预算不足时不再中断整个小时循环，改为**只跳过模型摘要、照常创建规则桶**。

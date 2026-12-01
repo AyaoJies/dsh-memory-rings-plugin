@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.15'
+    const CLIENT_VERSION = '0.0.17'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -33,6 +33,7 @@ window.__ModuleLoader__.load({
       modelName: ZH ? '模型' : 'Model',
       budget: ZH ? '每日 token 预算' : 'Daily token budget',
       retention: ZH ? '保留天数（0 = 永久）' : 'Retention days (0 = keep)',
+      useLlm: ZH ? '使用大模型生成记忆摘要' : 'Use a model for memory summaries',
       saved: ZH ? '已保存' : 'Saved',
       sessions: ZH ? '会话' : 'Sessions',
       noSessions: ZH ? '还没有记录' : 'Nothing recorded yet',
@@ -477,6 +478,7 @@ window.__ModuleLoader__.load({
       }
       const config = state.config || {}
       const globalOn = config['memory.enabled'] !== false
+      const llmOn = globalOn && config['llm.enabled'] !== false
 
       return h(
         'div',
@@ -504,32 +506,46 @@ window.__ModuleLoader__.load({
           disabled: !globalOn,
           onChange: (value) => save('retrieval.enabled', value),
         }),
-        h(
-          'div',
-          { style: { display: 'flex', gap: 8, alignItems: 'center', paddingTop: 8, flexWrap: 'wrap' } },
-          h('span', { style: { fontSize: 12, opacity: 0.7, minWidth: 64 } }, T.model),
-          h(ModelPicker, {
-            value: { provider: config['model.provider'], model: config['model.model'] },
-            onChange: ({ provider, model }) => {
-              if (provider) save('model.provider', provider)
-              if (model) save('model.model', model)
-            },
-          }),
-        ),
+        h(Switch, {
+          label: T.useLlm,
+          checked: llmOn,
+          disabled: !globalOn,
+          onChange: (value) => save('llm.enabled', value),
+        }),
+        llmOn
+          ? h(
+              'div',
+              { style: { display: 'flex', gap: 8, alignItems: 'center', paddingTop: 8, flexWrap: 'wrap' } },
+              h('span', { style: { fontSize: 12, opacity: 0.7, minWidth: 64 } }, T.model),
+              h(ModelPicker, {
+                value: { provider: config['model.provider'], model: config['model.model'] },
+                onChange: ({ provider, model }) => {
+                  if (provider) save('model.provider', provider)
+                  if (model) save('model.model', model)
+                },
+              }),
+            )
+          : null,
+        llmOn
+          ? h(
+              'div',
+              { style: { display: 'flex', gap: 8, alignItems: 'center', paddingTop: 6, flexWrap: 'wrap' } },
+              h('span', { style: { fontSize: 12, opacity: 0.7, minWidth: 64 } }, T.budget),
+              h('input', {
+                style: { ...inputStyle, width: 100 },
+                type: 'number',
+                defaultValue: config['budget.dailyTokens'] ?? 200000,
+                onBlur: (event) => {
+                  const next = Number(event.target.value)
+                  if (Number.isFinite(next) && next !== config['budget.dailyTokens']) save('budget.dailyTokens', next)
+                },
+              }),
+            )
+          : null,
         h(
           'div',
           { style: { display: 'flex', gap: 8, alignItems: 'center', paddingTop: 6, flexWrap: 'wrap' } },
-          h('span', { style: { fontSize: 12, opacity: 0.7, minWidth: 64 } }, T.budget),
-          h('input', {
-            style: { ...inputStyle, width: 100 },
-            type: 'number',
-            defaultValue: config['budget.dailyTokens'] ?? 200000,
-            onBlur: (event) => {
-              const next = Number(event.target.value)
-              if (Number.isFinite(next) && next !== config['budget.dailyTokens']) save('budget.dailyTokens', next)
-            },
-          }),
-          h('span', { style: { fontSize: 12, opacity: 0.7 } }, T.retention),
+          h('span', { style: { fontSize: 12, opacity: 0.7, minWidth: 64 } }, T.retention),
           h('input', {
             style: { ...inputStyle, width: 72 },
             type: 'number',

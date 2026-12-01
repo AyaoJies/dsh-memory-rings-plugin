@@ -507,6 +507,7 @@ export function apply(ctx) {
   async function askModel(system, prompt, maxTokens) {
     const llm = ctx.get?.('llm')
     if (!llm || typeof llm.stream !== 'function') return null
+    if (!cfg.llmEnabled()) return null
     const provider = cfg.modelProvider()
     const model = cfg.modelName()
     if (!provider || !model) return null
@@ -976,7 +977,9 @@ export function apply(ctx) {
     // must never be blocked by the budget or by a backlog.
     const UPGRADE_CAP = 2
     let upgrades = 0
-    const canUpgrade = () => !noModel && upgrades < UPGRADE_CAP && !rollupBudgetExhausted()
+    // One switch governs every model call: the summary toggle and the budget.
+    const modelBlocked = () => noModel || !cfg.llmEnabled() || rollupBudgetExhausted()
+    const canUpgrade = () => upgrades < UPGRADE_CAP && !modelBlocked()
 
     const hours = store.stmt.distinctHours.all(sessionId, limit)
     let rolled = 0
@@ -987,7 +990,7 @@ export function apply(ctx) {
       const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
       if (existing && !existing.dirty && !pendingUpgrade) continue
       if (pendingUpgrade && !canUpgrade()) continue
-      const useModel = !pendingUpgrade && closed && !noModel && !rollupBudgetExhausted()
+      const useModel = !pendingUpgrade && closed && !modelBlocked()
       if (await buildHourBucket(sessionId, start, { heuristicOnly: !useModel })) {
         rolled += 1
         if (pendingUpgrade || useModel) upgrades += 1
@@ -1005,7 +1008,7 @@ export function apply(ctx) {
       const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
       if (existing && !existing.dirty && !pendingUpgrade) continue
       if (pendingUpgrade && !canUpgrade()) continue
-      const useModel = !pendingUpgrade && closed && !noModel && !rollupBudgetExhausted()
+      const useModel = !pendingUpgrade && closed && !modelBlocked()
       await buildDayBucket(sessionId, dayStart, { heuristicOnly: !useModel })
       if (pendingUpgrade || useModel) upgrades += 1
     }
@@ -1018,7 +1021,7 @@ export function apply(ctx) {
       const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
       if (existing && !existing.dirty && !pendingUpgrade) continue
       if (pendingUpgrade && !canUpgrade()) continue
-      const useModel = !pendingUpgrade && closed && !noModel && !rollupBudgetExhausted()
+      const useModel = !pendingUpgrade && closed && !modelBlocked()
       await buildMonthBucket(sessionId, monthStart, { heuristicOnly: !useModel })
       if (pendingUpgrade || useModel) upgrades += 1
     }
@@ -1031,7 +1034,7 @@ export function apply(ctx) {
       const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
       if (existing && !existing.dirty && !pendingUpgrade) continue
       if (pendingUpgrade && !canUpgrade()) continue
-      const useModel = !pendingUpgrade && closed && !noModel && !rollupBudgetExhausted()
+      const useModel = !pendingUpgrade && closed && !modelBlocked()
       await buildYearBucket(sessionId, yearStart, { heuristicOnly: !useModel })
       if (pendingUpgrade || useModel) upgrades += 1
     }
@@ -2028,6 +2031,7 @@ function createSettings() {
     'memory.newSessionDefault': true,
     'rollup.enabled': true,
     'retrieval.enabled': true,
+    'llm.enabled': true,
     'model.provider': 'deepseek-account',
     'model.model': 'deepseek-flash',
     'budget.dailyTokens': 200000,
@@ -2071,6 +2075,7 @@ function createSettings() {
     newSessionDefault: () => get('memory.newSessionDefault') !== false,
     rollupEnabled: () => get('rollup.enabled') !== false && get('memory.enabled') !== false,
     retrievalEnabled: () => get('retrieval.enabled') !== false,
+    llmEnabled: () => get('llm.enabled') !== false,
     modelProvider: () => String(get('model.provider') || 'deepseek-account'),
     modelName: () => String(get('model.model') || 'deepseek-flash'),
     dailyTokenBudget: () => Number(get('budget.dailyTokens') ?? 200000),
