@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.9'
+    const CLIENT_VERSION = '0.0.10'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -674,8 +674,26 @@ window.__ModuleLoader__.load({
       const [collapsedGroups, setCollapsedGroups] = useState({})
       const [expandedNodes, setExpandedNodes] = useState({})
       const [menu, setMenu] = useState(null)
+      const menuRef = useRef(null)
       const toggleGroup = (key) => setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }))
       const toggleNode = (id) => setExpandedNodes((prev) => ({ ...prev, [id]: !prev[id] }))
+
+      // A transformed/clipped ancestor can turn `position: fixed` into a
+      // containing-block offset. Measure the rendered position once and correct
+      // it, so the button always lands right under the pointer.
+      useEffect(() => {
+        if (!menu || !menuRef.current) return
+        const rect = menuRef.current.getBoundingClientRect()
+        const dx = menu.x + 4 - rect.left
+        const dy = menu.y + 4 - rect.top
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+          setMenu((current) =>
+            current
+              ? { ...current, dx: (current.dx || 0) + dx, dy: (current.dy || 0) + dy }
+              : current,
+          )
+        }
+      }, [menu])
 
       useEffect(() => {
         if (!menu) return
@@ -710,7 +728,7 @@ window.__ModuleLoader__.load({
                   ? (event) => {
                       event.preventDefault()
                       event.stopPropagation()
-                      setMenu({ x: event.clientX, y: event.clientY, node })
+                      setMenu({ x: event.clientX, y: event.clientY, dx: 0, dy: 0, node })
                     }
                   : undefined,
               style: { display: 'flex', alignItems: 'stretch', paddingLeft: depth * 10 },
@@ -834,10 +852,8 @@ window.__ModuleLoader__.load({
       const hasNothing = !(groups || []).length && !(loose || []).length
       if (hasNothing) return h('div', { style: { fontSize: 12, opacity: 0.6, padding: 8 } }, T.noSessions)
 
-      const viewportWidth = typeof window === 'undefined' ? 1200 : window.innerWidth
-      const viewportHeight = typeof window === 'undefined' ? 800 : window.innerHeight
-      const menuLeft = menu ? Math.min(menu.x + 8, viewportWidth - 150) : 0
-      const menuTop = menu ? Math.min(menu.y + 8, viewportHeight - 48) : 0
+      const menuLeft = menu ? menu.x + 4 + (menu.dx || 0) : 0
+      const menuTop = menu ? menu.y + 4 + (menu.dy || 0) : 0
 
       return h(
         'div',
@@ -864,7 +880,9 @@ window.__ModuleLoader__.load({
           ? h(
               'div',
               {
+                ref: menuRef,
                 onMouseDown: (event) => event.stopPropagation(),
+                onClick: (event) => event.stopPropagation(),
                 style: { position: 'fixed', left: menuLeft, top: menuTop, zIndex: 9600 },
               },
               h(

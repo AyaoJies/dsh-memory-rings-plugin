@@ -1,5 +1,10 @@
 # 更新日志 · Changelog
 
+## 0.0.10 — 2026-12-01
+
+- 修正右键删除按钮的位置偏移：渲染后测量实际位置并自动校正，按钮左上角现在紧贴鼠标点击点（+4px）。
+- Fixes the right-click menu offset: after rendering, its real position is measured and corrected, so the button's top-left corner now sits right at the pointer (+4px).
+
 ## 0.0.9 — 2026-12-01
 
 - 删除交互改为**右键**：在「未归属工作区」的会话上点右键，删除按钮浮现在点击位置的右下角，点它才执行删除（仍带确认）。
