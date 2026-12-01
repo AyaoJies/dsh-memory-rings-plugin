@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.19 — 2026-12-01
+
+- 修复部分轮次「只有回答没有提问」：插件在用户消息与回答之间重启时，会从会话日志里把该轮的提问补回来，并重算摘要与所在小时桶。
+- Fixes turns that stored only the answer: when the plugin restarts between the user message and the reply, the question is now recovered from the session log and the summary plus hour bucket are recomputed.
+- 启动时会扫描最近三天里缺失提问的轮次并自动补齐。
+- On startup the plugin scans the last three days for such turns and repairs them.
+
 ## 0.0.18 — 2026-12-01
 
 - 设置的「摘要模型」与「每日 token 预算」合并到同一行，预算右侧显示**今日已用 token**。

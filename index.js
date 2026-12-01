@@ -494,7 +494,14 @@ export function apply(ctx) {
         store = opened
         cfg.bind(store)
         ctx.logger?.info?.(`[memory-rings] store ready: ${dbFile}`)
-        refreshAll().catch((error) => ctx.logger?.warn?.(`[memory-rings] refresh failed: ${error}`))
+        void (async () => {
+          try {
+            await repairEmptyTurns()
+          } catch {
+            /* repair is best-effort */
+          }
+          refreshAll().catch((error) => ctx.logger?.warn?.(`[memory-rings] refresh failed: ${error}`))
+        })()
       })
       .catch((error) => {
         storeError = error
@@ -757,6 +764,9 @@ export function apply(ctx) {
       })
       scheduleTurnSummary(sessionId, turnNo, pk, options)
       if (!options.noModel) void refreshSession(sessionId)
+      // A plugin reload mid-turn loses the buffered user message; recover it
+      // from the session log instead of storing an assistant-only turn.
+      if (!userText) void repairTurnUser(sessionId, turnNo)
     } catch (error) {
       ctx.logger?.warn?.(`[memory-rings] persist failed: ${error?.message || error}`)
     }
@@ -1053,6 +1063,67 @@ export function apply(ctx) {
       }
     } finally {
       refreshRunning = false
+    }
+  }
+
+  /* ---------------- repair ---------------- */
+
+  /** Recover one turn's user text from the durable session log. */
+  function turnUserTextFromEvents(events, turnNo) {
+    let inside = false
+    let text = ''
+    for (const event of events || []) {
+      const data = event?.data || {}
+      if (event?.type === 'turn/start') {
+        inside = Number(data.turn) === Number(turnNo)
+        continue
+      }
+      if (!inside) continue
+      if (event?.type === 'turn/end') break
+      if (event?.type === 'user/message') {
+        const chunk = textOf(data.content)
+        if (chunk) text += (text ? '\n' : '') + chunk
+      }
+    }
+    return text.trim()
+  }
+
+  async function repairTurnUser(sessionId, turnNo) {
+    const query = ctx.get?.('sessionQuery')
+    if (!query || typeof query.readSession !== 'function' || !store) return false
+    const row = store.stmt.turnByNo.get(sessionId, turnNo)
+    if (!row || String(row.user_text || '').trim()) return false
+    try {
+      const snapshot = await query.readSession(sessionId)
+      const text = turnUserTextFromEvents(snapshot.events || [], turnNo)
+      if (!text) return false
+      const updateTurn = store.db.prepare(`UPDATE turn SET user_text = ? WHERE turn_pk = ?`)
+      const markDirty = store.db.prepare(
+        `UPDATE bucket SET dirty = 1 WHERE session_id = ? AND dimension = 'hour' AND bucket_start = ?`,
+      )
+      store.tx(() => {
+        updateTurn.run(text, row.turn_pk)
+        markDirty.run(sessionId, row.bucket_hour)
+      })
+      scheduleTurnSummary(sessionId, turnNo, row.turn_pk, {})
+      void refreshSession(sessionId)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async function repairEmptyTurns(limit = 60) {
+    if (!store) return
+    const rows = store.db
+      .prepare(
+        `SELECT session_id, turn_no FROM turn
+          WHERE (user_text IS NULL OR trim(user_text) = '') AND requested_at > ?
+          ORDER BY requested_at DESC LIMIT ?`,
+      )
+      .all(Date.now() - 3 * 86_400_000, limit)
+    for (const row of rows) {
+      await repairTurnUser(row.session_id, row.turn_no)
     }
   }
 
