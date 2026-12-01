@@ -1,5 +1,25 @@
 # 更新日志 · Changelog
 
+## 0.0.2 — 2026-12-01
+
+数据浏览页的默认时间区间向前多取一个周期，打开即能看到最近的变化。
+The data browser's default ranges now cover one extra period back, so recent activity is visible immediately.
+
+- 小时：前一日 0 点（含）→ 当日 23 点（含）。
+- Hour: yesterday 00:00 through today 23:00 (inclusive).
+- 天：上一月第一天（含）→ 当月最后一天（含）。
+- Day: first day of the previous month through the last day of this month (inclusive).
+- 月：上一年第一个月（含）→ 当年最后一个月（含）。
+- Month: January of the previous year through December of this year (inclusive).
+- 年：2026 年（含）→ 当年（含）。
+- Year: 2026 through the current year (inclusive).
+
+结果仍按时间倒序排列。
+Results remain ordered newest first.
+
+- 文档：README 与插件详情页改为逐条「中文在上、英文在下」对照。
+- Docs: README and the plugin detail page now pair every line as Chinese above English.
+
 ## 0.0.1 — 2026-11-30
 
 首个公开版本。
