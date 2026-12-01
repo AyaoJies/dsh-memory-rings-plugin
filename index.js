@@ -2035,7 +2035,7 @@ function createSettings() {
     'model.provider': 'deepseek-account',
     'model.model': 'deepseek-flash',
     'budget.dailyTokens': 200000,
-    'retentionDays': 90,
+    'retentionDays': 0,
   }
   const cache = new Map()
   let store = null
@@ -2088,7 +2088,7 @@ function createSettings() {
         /* ignore */
       }
     },
-    retentionDays: () => Number(get('retentionDays') ?? 90),
+    retentionDays: () => Number(get('retentionDays') ?? 0),
   }
 }
 
@@ -2100,3 +2100,4 @@ function textOutput() {
     },
   }
 }
+

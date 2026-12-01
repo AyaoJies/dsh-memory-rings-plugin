@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.18 — 2026-12-01
+
+- 设置的「摘要模型」与「每日 token 预算」合并到同一行，预算右侧显示**今日已用 token**。
+- The summary model and the daily token budget now share one row, with today's token usage shown right after the budget.
+- 「保留天数」默认值由 90 改为 **0（永久保留）**。
+- The retention default changes from 90 days to **0 (keep forever)**.
+
 ## 0.0.17 — 2026-12-01
 
 - 新增设置「使用大模型生成记忆摘要」：关闭后不再发起任何模型调用，效果等同预算为 0。

@@ -56,4 +56,5 @@ Turns DeepSeek Harness conversations into a searchable, time-layered local memor
 | 使用大模型生成摘要 | Use a model for summaries | 开 on | 关闭后不调模型，桶仍按规则生成 Off stops model calls; rule buckets continue |
 | 摘要模型 | Summary model | `deepseek-account` / `deepseek-flash` | 生成摘要所用模型 Model used for summaries |
 | 每日 token 预算 | Daily token budget | 200000 | 超出后退化为规则摘要 Above it summaries fall back to rules |
-| 保留天数 | Retention days | 90 | 0 表示永久 0 keeps everything |
+| 保留天数 | Retention days | 0 | 0 表示永久 0 keeps everything |
+

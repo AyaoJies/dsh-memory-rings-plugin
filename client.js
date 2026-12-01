@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.17'
+    const CLIENT_VERSION = '0.0.18'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -524,13 +524,7 @@ window.__ModuleLoader__.load({
                   if (model) save('model.model', model)
                 },
               }),
-            )
-          : null,
-        llmOn
-          ? h(
-              'div',
-              { style: { display: 'flex', gap: 8, alignItems: 'center', paddingTop: 6, flexWrap: 'wrap' } },
-              h('span', { style: { fontSize: 12, opacity: 0.7, minWidth: 64 } }, T.budget),
+              h('span', { style: { fontSize: 12, opacity: 0.7, marginLeft: 12 } }, T.budget),
               h('input', {
                 style: { ...inputStyle, width: 100 },
                 type: 'number',
@@ -540,6 +534,11 @@ window.__ModuleLoader__.load({
                   if (Number.isFinite(next) && next !== config['budget.dailyTokens']) save('budget.dailyTokens', next)
                 },
               }),
+              h(
+                'span',
+                { style: { fontSize: 11, opacity: 0.6, whiteSpace: 'nowrap' } },
+                `${ZH ? '今日已用' : 'Used today'} ${Number(state.today?.tokens ?? 0).toLocaleString()}`,
+              ),
             )
           : null,
         h(
@@ -549,7 +548,7 @@ window.__ModuleLoader__.load({
           h('input', {
             style: { ...inputStyle, width: 72 },
             type: 'number',
-            defaultValue: config.retentionDays ?? 90,
+            defaultValue: config.retentionDays ?? 0,
             onBlur: (event) => {
               const next = Number(event.target.value)
               if (Number.isFinite(next) && next !== config.retentionDays) save('retentionDays', next)

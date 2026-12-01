@@ -70,7 +70,7 @@ Every option lives in the plugin's settings section, is stored in the plugin's o
 | 使用大模型生成记忆摘要 | Use a model for memory summaries | 开 on | 关闭后不再调模型，桶仍按规则生成 Off stops model calls; rule-based buckets continue |
 | 摘要模型 | Summary model | `deepseek-account` / `deepseek-flash` | 生成摘要所用模型 Model used to write summaries |
 | 每日 token 预算 | Daily token budget | 200000 | 超出后摘要退化为规则文本 Above it summaries fall back to rule-based text |
-| 保留天数 | Retention days | 90 | `0` 表示永久保留 `0` keeps everything |
+| 保留天数 | Retention days | 0 | `0` 表示永久保留 `0` keeps everything |
 
 ## 数据与隐私 · Data and privacy
 
@@ -111,3 +111,4 @@ docs/DESIGN.md      完整需求与设计文档（中文）/ Full requirements a
 MIT，见 [LICENSE](LICENSE)。
 
 MIT — see [LICENSE](LICENSE).
+
