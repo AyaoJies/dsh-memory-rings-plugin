@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.13 — 2026-12-01
+
+- 右键删除对**所有会话**开放：工作区里的会话、子会话、未归属会话都能删除其记忆。
+- Right-click deletion now works for **every session**: workspace sessions, sub-agent sessions and unassigned ones alike.
+- 列表顶部增加一行「右键会话可删除其记忆」的提示。
+- A hint line at the top of the list explains the right-click action.
+
 ## 0.0.12 — 2026-12-01
 
 - 刷新按钮改为强制重新读取会话语料：`GET /state?fresh=1` 会跳过 60 秒缓存，重新枚举 DSH 会话并预热标题。

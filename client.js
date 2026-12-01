@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.12'
+    const CLIENT_VERSION = '0.0.13'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -713,7 +713,7 @@ window.__ModuleLoader__.load({
         }
       }, [menu])
 
-      const row = (node, depth, canDelete = false) => {
+      const row = (node, depth, canDelete = Boolean(onDelete)) => {
         const kids = Array.isArray(node.children) ? node.children : []
         const open = Boolean(expandedNodes[node.sessionId])
         const selected = selectedId === node.sessionId
@@ -858,21 +858,19 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { style: { display: 'grid', gap: 2 } },
+        onDelete
+          ? h(
+              'div',
+              { style: { fontSize: 11, opacity: 0.45, padding: '0 6px 4px' } },
+              ZH ? '右键会话可删除其记忆' : 'Right-click a session to delete its memory',
+            )
+          : null,
         ...(groups || []).map(group),
         loose && loose.length
           ? h(
               'div',
               { style: { marginTop: 8 } },
-              h(
-                'div',
-                { style: { fontSize: 11, opacity: 0.5, padding: '4px 6px' } },
-                ZH ? '未归属工作区' : 'No workspace',
-                h(
-                  'span',
-                  { style: { opacity: 0.7, marginLeft: 6 } },
-                  ZH ? '（右键可删除）' : '(right-click to delete)',
-                ),
-              ),
+              h('div', { style: { fontSize: 11, opacity: 0.5, padding: '4px 6px' } }, ZH ? '未归属工作区' : 'No workspace'),
               ...loose.map((node) => row(node, 1, true)),
             )
           : null,
