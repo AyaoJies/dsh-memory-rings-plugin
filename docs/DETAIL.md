@@ -12,6 +12,8 @@ Turns DeepSeek Harness conversations into a searchable, time-layered local memor
 - **Layered summaries**: hour → day → month → year, each level reading only the level below.
 - **三个检索工具**：`memory_bucket_ymd` 取年/月/日桶；`memory_hour` 取小时区间摘要，区间收缩到单小时时返回原文；`memory_turn` 按轮次号、区间或时间段取原文。
 - **Three retrieval tools**: `memory_bucket_ymd` for a year/month/day bucket, `memory_hour` for hourly digests (a single-hour range returns the originals), `memory_turn` for turns by number, range, or time window.
+- **时间工具**：`memory_now` 返回当前时间与「今天 / 昨天 / 上个月 / 今年」等可直接用于检索的标签。
+- **Time tool**: `memory_now` returns the current time plus labels such as today / yesterday / last month / this year, ready for the retrieval calls.
 - **数据浏览页**：插件设置页里点开，全窗口查看所选会话及其子会话的记忆。
 - **Data browser**: open it from the plugin's settings section to read the selected session and its sub-sessions in a full-window view.
 - **会话级开关**：对话标题栏上的「记忆 开/关」，按会话独立控制汇总与检索。

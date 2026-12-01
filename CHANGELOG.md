@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.6 — 2026-12-01
+
+- 新增工具 `memory_now`：返回当前时间，以及「当前小时 / 今天 / 昨天 / 近 7 天 / 本月 / 上月 / 今年 / 去年」等可直接填入检索参数的标签和区间。
+- New tool `memory_now`: returns the current time plus labels and ranges (this hour, today, yesterday, last 7 days, this month, last month, this year, last year) that can be fed straight into the retrieval parameters.
+- 系统提示补充：用户用相对时间提问时，先调 `memory_now`，不要自己猜日期。
+- The system prompt now tells the model to call `memory_now` first for relative-time questions instead of guessing dates.
+
 ## 0.0.5 — 2026-12-01
 
 - 取消上一版的「自动跨会话回退」：检索**默认严格只查当前会话**，只有显式传 `includeOtherSessions: true` 才会查全部会话。
