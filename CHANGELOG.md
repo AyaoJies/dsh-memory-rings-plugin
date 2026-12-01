@@ -1,5 +1,10 @@
 # 更新日志 · Changelog
 
+## 0.0.11 — 2026-12-01
+
+- 数据浏览页「关闭」左侧新增「刷新」按钮：重新拉取会话列表、配置与当前时间段的数据后再展示。
+- Adds a Refresh button left of Close in the data browser: it re-fetches the session list, the config and the current time range before rendering again.
+
 ## 0.0.10 — 2026-12-01
 
 - 修正右键删除按钮的位置偏移：渲染后测量实际位置并自动校正，按钮左上角现在紧贴鼠标点击点（+4px）。

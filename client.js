@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.10'
+    const CLIENT_VERSION = '0.0.11'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -1116,6 +1116,28 @@ window.__ModuleLoader__.load({
             h('span', { style: { fontSize: 11, fontWeight: 400, opacity: 0.45, marginLeft: 8 } }, `v${CLIENT_VERSION}`),
           ),
           h('div', { style: { flex: 1 } }),
+          h(
+            Button,
+            {
+              onClick: async () => {
+                setDetail(null)
+                setError('')
+                try {
+                  setState(await api('/state'))
+                } catch {
+                  /* keep the current snapshot */
+                }
+                if (sessionId) {
+                  setRows([])
+                  setCursor(null)
+                  await load(null)
+                }
+              },
+              disabled: loading,
+              title: ZH ? '重新获取全部数据' : 'Reload everything',
+            },
+            ZH ? '刷新' : 'Refresh',
+          ),
           h(Button, { onClick: () => ui.setOpen(false) }, T.close),
         ),
         h(
