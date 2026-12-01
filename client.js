@@ -8,7 +8,7 @@
  */
 
 window.__ModuleLoader__.load({
-  id: 'dsh-memory-rings',
+  id: 'dsh-memory-rings-plugin',
   factory(require) {
     const React = require('react')
     const h = React.createElement

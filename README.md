@@ -28,6 +28,16 @@ A DeepSeek Harness plugin that records every turn into a local SQLite store, con
 
 ## 安装 · Install
 
+发布到 npm 之后，也可以直接按包名安装：
+After it is published to npm, you can install it by package name:
+
+```bash
+dsh plugin install dsh-memory-rings-plugin
+```
+
+或者从源码安装：
+Or install from source:
+
 1. 克隆本仓库。
    Clone this repository.
 2. 在 DeepSeek Harness 中打开 **插件 → 添加插件**，选择克隆下来的目录（或在会话里用插件管理器按目录路径安装）。
@@ -84,8 +94,8 @@ Every option lives in the plugin's settings section, is stored in the plugin's o
 
 ## 已知限制 · Limitations
 
-- 只记录安装之后的对话，历史回填尚未实现。
-- Only conversations after installation are recorded; historical backfill is not implemented yet.
+- 历史回填已可用（设置区的「导入历史对话」），但回填只生成规则摘要，不消耗 token，摘要升级要等后续维护任务。
+- Historical backfill is available from the settings section ("Import history"), but it only produces rule summaries (zero tokens); upgrades happen later during maintenance.
 - 保留天数目前只是配置项，清理任务还没执行。
 - Retention days is exposed but cleanup is not enforced yet.
 - 未闭合周期（当前小时 / 当天 / 当月 / 当年）生成的是规则拼接的 `partial` 桶，周期闭合后才会升级为模型摘要。
