@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.20'
+    const CLIENT_VERSION = '0.0.22'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {

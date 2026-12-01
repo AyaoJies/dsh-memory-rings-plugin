@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 0.0.22 — 2026-12-01
+
+- 修「规则摘要桶永远升不了级」：待升级的桶之前被当成"只写规则摘要"处理，导致每次刷新都重写一遍规则文本、从不调用模型。
+- Fixes buckets that never upgraded: a pending bucket was rebuilt as a rule summary on every pass instead of calling the model.
+- 现在待升级的桶会真正走模型，用量与摘要都会随之更新。
+- Pending buckets now really call the model, so usage and summaries move again.
+
+## 0.0.21 — 2026-12-01
+
+- 修模型调用没有超时的问题：单次调用 45 秒未完成即中止，避免一次卡死的请求拖住整条维护链。
+- Adds a 45-second timeout to every model call so one stalled request cannot block the maintenance pass.
+- 汇总之上的重入保护改为自动恢复：卡住超过 10 分钟后允许新的刷新，不会再永久静默。
+- The maintenance guard now self-heals: a pass stuck for more than ten minutes no longer mutes later refreshes.
+
 ## 0.0.20 — 2026-12-01
 
 - 设置页打开时每秒刷新一次「今日已用 token」，不再只在进入时取一次。

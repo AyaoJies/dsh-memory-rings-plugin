@@ -1,6 +1,6 @@
 {
   "name": "dsh-memory-rings",
-  "version": "0.0.20",
+  "version": "0.0.22",
   "private": true,
   "type": "module",
   "description": "记忆年轮：把对话按小时/天/月/年逐级压缩成本地可检索记忆，并交给模型自行检索。Memory rings: condenses conversations by hour, day, month and year into a local searchable memory the model can query.",

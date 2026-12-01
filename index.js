@@ -521,10 +521,16 @@ export function apply(ctx) {
     const budgetLimit = cfg.dailyTokenBudget()
     if (budgetLimit > 0 && cfg.tokensSpentToday() >= budgetLimit) return null
     try {
+      // A stalled provider must never hold the maintenance pass forever.
+      const signal =
+        typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(45_000)
+          : undefined
       const chunks = llm.stream({
         provider,
         model,
         system,
+        signal,
         temperature: 0,
         maxTokens,
         messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
@@ -1014,7 +1020,7 @@ export function apply(ctx) {
       const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
       if (existing && !existing.dirty && !pendingUpgrade) continue
       if (pendingUpgrade && !canUpgrade()) continue
-      const useModel = !pendingUpgrade && closed && !modelBlocked()
+      const useModel = pendingUpgrade || (closed && !modelBlocked())
       if (await buildHourBucket(sessionId, start, { heuristicOnly: !useModel })) {
         rolled += 1
         if (pendingUpgrade || useModel) upgrades += 1
@@ -1032,7 +1038,7 @@ export function apply(ctx) {
       const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
       if (existing && !existing.dirty && !pendingUpgrade) continue
       if (pendingUpgrade && !canUpgrade()) continue
-      const useModel = !pendingUpgrade && closed && !modelBlocked()
+      const useModel = pendingUpgrade || (closed && !modelBlocked())
       await buildDayBucket(sessionId, dayStart, { heuristicOnly: !useModel })
       if (pendingUpgrade || useModel) upgrades += 1
     }
@@ -1045,7 +1051,7 @@ export function apply(ctx) {
       const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
       if (existing && !existing.dirty && !pendingUpgrade) continue
       if (pendingUpgrade && !canUpgrade()) continue
-      const useModel = !pendingUpgrade && closed && !modelBlocked()
+      const useModel = pendingUpgrade || (closed && !modelBlocked())
       await buildMonthBucket(sessionId, monthStart, { heuristicOnly: !useModel })
       if (pendingUpgrade || useModel) upgrades += 1
     }
@@ -1058,7 +1064,7 @@ export function apply(ctx) {
       const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
       if (existing && !existing.dirty && !pendingUpgrade) continue
       if (pendingUpgrade && !canUpgrade()) continue
-      const useModel = !pendingUpgrade && closed && !modelBlocked()
+      const useModel = pendingUpgrade || (closed && !modelBlocked())
       await buildYearBucket(sessionId, yearStart, { heuristicOnly: !useModel })
       if (pendingUpgrade || useModel) upgrades += 1
     }
@@ -1066,10 +1072,14 @@ export function apply(ctx) {
   }
 
   let refreshRunning = false
+  let refreshStartedAt = 0
 
   async function refreshAll(force = false) {
-    if (!store || !cfg.rollupEnabled() || refreshRunning) return
+    if (!store || !cfg.rollupEnabled()) return
+    // A stale flag from a hung pass used to mute every later refresh forever.
+    if (refreshRunning && Date.now() - refreshStartedAt < 10 * 60 * 1000) return
     refreshRunning = true
+    refreshStartedAt = Date.now()
     try {
       const sessions = store.stmt.listSessions.all(500)
       for (const session of sessions) {
