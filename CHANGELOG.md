@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.20 — 2026-12-01
+
+- 设置页打开时每秒刷新一次「今日已用 token」，不再只在进入时取一次。
+- The settings page now refreshes "used today" every second while it stays open.
+- token 计数改用模型返回的真实 usage（input + output），流里拿不到时才退回估算。
+- Token accounting now uses the model-reported usage (input + output) and only falls back to the estimate when the stream carries none.
+
 ## 0.0.19 — 2026-12-01
 
 - 修复部分轮次「只有回答没有提问」：插件在用户消息与回答之间重启时，会从会话日志里把该轮的提问补回来，并重算摘要与所在小时桶。

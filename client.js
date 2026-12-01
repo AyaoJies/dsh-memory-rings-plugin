@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.19'
+    const CLIENT_VERSION = '0.0.20'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -423,6 +423,26 @@ window.__ModuleLoader__.load({
       const [note, setNote] = useState('')
       const [attempt, setAttempt] = useState(0)
       const [backfill, setBackfill] = useState(null)
+      const [tokens, setTokens] = useState(null)
+
+      // Entering the page fetches /state; while it stays open the usage counter
+      // is polled every second so the number is always current.
+      useEffect(() => {
+        let alive = true
+        const tick = () => {
+          api('/usage')
+            .then((result) => {
+              if (alive && typeof result.tokens === 'number') setTokens(result.tokens)
+            })
+            .catch(() => {})
+        }
+        tick()
+        const timer = setInterval(tick, 1000)
+        return () => {
+          alive = false
+          clearInterval(timer)
+        }
+      }, [])
 
       useEffect(() => {
         if (!backfill?.state?.running) return
@@ -537,7 +557,7 @@ window.__ModuleLoader__.load({
               h(
                 'span',
                 { style: { fontSize: 11, opacity: 0.6, whiteSpace: 'nowrap' } },
-                `${ZH ? '今日已用' : 'Used today'} ${Number(state.today?.tokens ?? 0).toLocaleString()}`,
+                `${ZH ? '今日已用' : 'Used today'} ${Number(tokens ?? state.today?.tokens ?? 0).toLocaleString()}`,
               ),
             )
           : null,

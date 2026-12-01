@@ -531,13 +531,19 @@ export function apply(ctx) {
       })
       let deltas = ''
       let blocks = ''
+      let usage = null
       for await (const chunk of chunks) {
         if (chunk?.type === 'text-delta') deltas += chunk.text
         else if (chunk?.type === 'block-end' && chunk.block?.type === 'text') blocks += chunk.block.text
-        else if (chunk?.type === 'finish' && chunk.reason?.kind !== 'stop') break
+        else if (chunk?.type === 'usage' && chunk.usage) usage = chunk.usage
+        else if (chunk?.type === 'finish') {
+          if (chunk.usage) usage = chunk.usage
+          if (chunk.reason?.kind !== 'stop') break
+        }
       }
       const text = (blocks || deltas).trim()
-      cfg.setTokensSpentToday(cfg.tokensSpentToday() + Math.ceil((prompt.length + text.length) / 4) + 200)
+      const spent = usageTokens(usage)
+      cfg.setTokensSpentToday(cfg.tokensSpentToday() + (spent > 0 ? spent : Math.ceil((prompt.length + text.length) / 4)))
       rememberModelError(null)
       return text || null
     } catch (error) {
@@ -545,6 +551,14 @@ export function apply(ctx) {
       ctx.logger?.warn?.(`[memory-rings] model call failed: ${error?.message || error}`)
       return null
     }
+  }
+
+  function usageTokens(usage) {
+    if (!usage || typeof usage !== 'object') return 0
+    const input = Number(usage.inputTokens ?? usage.promptTokens ?? usage.input ?? 0) || 0
+    const output = Number(usage.outputTokens ?? usage.completionTokens ?? usage.output ?? 0) || 0
+    const total = Number(usage.totalTokens ?? usage.total ?? 0) || 0
+    return input + output > 0 ? input + output : total
   }
 
   function rememberModelError(error) {
@@ -1660,6 +1674,9 @@ export function apply(ctx) {
 
           if (route === '/state' && method === 'GET') {
             return send(200, { ok: true, ...(await statePayload(url.searchParams.get('fresh') === '1')) })
+          }
+          if (route === '/usage' && method === 'GET') {
+            return send(200, { ok: true, tokens: cfg.tokensSpentToday(), budget: cfg.dailyTokenBudget() })
           }
           if (route === '/buckets' && method === 'GET') {
             const sessionId = url.searchParams.get('sessionId') || ''
