@@ -1005,7 +1005,7 @@ export function apply(ctx) {
     const limit = startOf(now, 'hour') + HOUR_MS
     // A missed model upgrade is a later concern: creating the bucket (rule-based)
     // must never be blocked by the budget or by a backlog.
-    const UPGRADE_CAP = 2
+    const UPGRADE_CAP = cfg.upgradeCap()
     let upgrades = 0
     // One switch governs every model call: the summary toggle and the budget.
     const modelBlocked = () => noModel || !cfg.llmEnabled() || rollupBudgetExhausted()
@@ -2128,6 +2128,7 @@ function createSettings() {
     'memory.enabled': true,
     'memory.newSessionDefault': true,
     'rollup.enabled': true,
+    'rollup.upgradeCap': 10,
     'retrieval.enabled': true,
     'llm.enabled': true,
     'model.provider': 'deepseek-account',
@@ -2172,6 +2173,11 @@ function createSettings() {
     globalEnabled: () => get('memory.enabled') !== false,
     newSessionDefault: () => get('memory.newSessionDefault') !== false,
     rollupEnabled: () => get('rollup.enabled') !== false && get('memory.enabled') !== false,
+    upgradeCap() {
+      const value = Number(get('rollup.upgradeCap') ?? 10)
+      if (!Number.isFinite(value)) return 10
+      return Math.max(1, Math.min(200, Math.round(value)))
+    },
     retrievalEnabled: () => get('retrieval.enabled') !== false,
     llmEnabled: () => get('llm.enabled') !== false,
     modelProvider: () => String(get('model.provider') || 'deepseek-account'),

@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.22'
+    const CLIENT_VERSION = '0.0.23'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -32,6 +32,7 @@ window.__ModuleLoader__.load({
       provider: ZH ? '提供方' : 'Provider',
       modelName: ZH ? '模型' : 'Model',
       budget: ZH ? '每日 token 预算' : 'Daily token budget',
+      batch: ZH ? '单次摘要生成数量' : 'Summaries per pass',
       retention: ZH ? '保留天数（0 = 永久）' : 'Retention days (0 = keep)',
       useLlm: ZH ? '使用大模型生成记忆摘要' : 'Use a model for memory summaries',
       saved: ZH ? '已保存' : 'Saved',
@@ -542,6 +543,18 @@ window.__ModuleLoader__.load({
                 onChange: ({ provider, model }) => {
                   if (provider) save('model.provider', provider)
                   if (model) save('model.model', model)
+                },
+              }),
+              h('span', { style: { fontSize: 12, opacity: 0.7, marginLeft: 12 } }, T.batch),
+              h('input', {
+                style: { ...inputStyle, width: 64 },
+                type: 'number',
+                min: 1,
+                max: 200,
+                defaultValue: config['rollup.upgradeCap'] ?? 10,
+                onBlur: (event) => {
+                  const next = Number(event.target.value)
+                  if (Number.isFinite(next) && next !== config['rollup.upgradeCap']) save('rollup.upgradeCap', next)
                 },
               }),
               h('span', { style: { fontSize: 12, opacity: 0.7, marginLeft: 12 } }, T.budget),

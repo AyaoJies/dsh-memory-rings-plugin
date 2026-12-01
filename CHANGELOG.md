@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.23 — 2026-12-01
+
+- 新增设置「单次摘要生成数量」（默认 10），位于摘要模型与每日 token 预算之间，用来控制每次维护最多升级多少个桶。
+- New setting "Summaries per pass" (default 10), placed between the summary model and the daily budget, capping how many buckets upgrade per maintenance pass.
+- 原来写死的每次 2 个改为可配置，取值 1–200。
+- The hard-coded limit of two is now configurable between 1 and 200.
+
 ## 0.0.22 — 2026-12-01
 
 - 修「规则摘要桶永远升不了级」：待升级的桶之前被当成"只写规则摘要"处理，导致每次刷新都重写一遍规则文本、从不调用模型。
