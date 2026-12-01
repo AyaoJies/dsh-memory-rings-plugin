@@ -385,7 +385,7 @@ class Store {
       setWatermark: db.prepare(`UPDATE session SET last_rolled_up_hour = ? WHERE session_id = ?`),
       markBackfilled: db.prepare(`UPDATE session SET backfilled_at = ? WHERE session_id = ?`),
       distinctHours: db.prepare(
-        `SELECT DISTINCT bucket_hour AS k FROM turn WHERE session_id = ? AND bucket_hour < ? ORDER BY k ASC LIMIT 240`,
+        `SELECT DISTINCT bucket_hour AS k FROM turn WHERE session_id = ? AND bucket_hour < ? ORDER BY k DESC LIMIT 240`,
       ),
       turnCountBetween: db.prepare(
         `SELECT COUNT(*) AS n FROM turn WHERE session_id = ? AND requested_at >= ? AND requested_at < ?`,
@@ -972,18 +972,28 @@ export function apply(ctx) {
     const now = Date.now()
     // Include the hour in progress so the newest turns are visible right away.
     const limit = startOf(now, 'hour') + HOUR_MS
+    // A missed model upgrade is a later concern: creating the bucket (rule-based)
+    // must never be blocked by the budget or by a backlog.
+    const UPGRADE_CAP = 2
+    let upgrades = 0
+    const canUpgrade = () => !noModel && upgrades < UPGRADE_CAP && !rollupBudgetExhausted()
 
     const hours = store.stmt.distinctHours.all(sessionId, limit)
     let rolled = 0
     for (const row of hours) {
       const start = row.k
-      if (rollupBudgetExhausted() && !noModel) break
       const closed = addUnit(start, 'hour', 1) <= now
       const existing = store.stmt.bucketAt.get(sessionId, 'hour', start)
-      if (noModel && existing && !existing.dirty) continue
-      if (existing && !existing.dirty && (closed ? existing.model !== 'heuristic' : true)) continue
-      if (await buildHourBucket(sessionId, start, { heuristicOnly: noModel || !closed })) rolled += 1
-      else store.stmt.markDirty.run(sessionId, 'hour', start)
+      const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
+      if (existing && !existing.dirty && !pendingUpgrade) continue
+      if (pendingUpgrade && !canUpgrade()) continue
+      const useModel = !pendingUpgrade && closed && !noModel && !rollupBudgetExhausted()
+      if (await buildHourBucket(sessionId, start, { heuristicOnly: !useModel })) {
+        rolled += 1
+        if (pendingUpgrade || useModel) upgrades += 1
+      } else {
+        store.stmt.markDirty.run(sessionId, 'hour', start)
+      }
       if (closed) store.stmt.setWatermark.run(start, sessionId)
     }
 
@@ -992,12 +1002,12 @@ export function apply(ctx) {
     for (const dayStart of dayStarts) {
       const closed = addUnit(dayStart, 'day', 1) <= now
       const existing = store.stmt.bucketAt.get(sessionId, 'day', dayStart)
-      // The open period is kept as a cheap rule-based partial bucket; a closed
-      // period upgrades it to a model-written summary.
-      if (noModel && existing && !existing.dirty) continue
-      if (existing && !existing.dirty && (closed ? existing.model !== 'heuristic' : true)) continue
-      if (closed && !noModel && rollupBudgetExhausted()) continue
-      await buildDayBucket(sessionId, dayStart, { heuristicOnly: noModel || !closed })
+      const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
+      if (existing && !existing.dirty && !pendingUpgrade) continue
+      if (pendingUpgrade && !canUpgrade()) continue
+      const useModel = !pendingUpgrade && closed && !noModel && !rollupBudgetExhausted()
+      await buildDayBucket(sessionId, dayStart, { heuristicOnly: !useModel })
+      if (pendingUpgrade || useModel) upgrades += 1
     }
 
     const daysAll = store.stmt.bucketsBetween.all(sessionId, 'day', 0, now)
@@ -1005,10 +1015,12 @@ export function apply(ctx) {
     for (const monthStart of monthStarts) {
       const closed = addUnit(monthStart, 'month', 1) <= now
       const existing = store.stmt.bucketAt.get(sessionId, 'month', monthStart)
-      if (noModel && existing && !existing.dirty) continue
-      if (existing && !existing.dirty && (closed ? existing.model !== 'heuristic' : true)) continue
-      if (closed && !noModel && rollupBudgetExhausted()) continue
-      await buildMonthBucket(sessionId, monthStart, { heuristicOnly: noModel || !closed })
+      const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
+      if (existing && !existing.dirty && !pendingUpgrade) continue
+      if (pendingUpgrade && !canUpgrade()) continue
+      const useModel = !pendingUpgrade && closed && !noModel && !rollupBudgetExhausted()
+      await buildMonthBucket(sessionId, monthStart, { heuristicOnly: !useModel })
+      if (pendingUpgrade || useModel) upgrades += 1
     }
 
     const monthsAll = store.stmt.bucketsBetween.all(sessionId, 'month', 0, now)
@@ -1016,19 +1028,28 @@ export function apply(ctx) {
     for (const yearStart of yearStarts) {
       const closed = addUnit(yearStart, 'year', 1) <= now
       const existing = store.stmt.bucketAt.get(sessionId, 'year', yearStart)
-      if (noModel && existing && !existing.dirty) continue
-      if (existing && !existing.dirty && (closed ? existing.model !== 'heuristic' : true)) continue
-      if (closed && !noModel && rollupBudgetExhausted()) continue
-      await buildYearBucket(sessionId, yearStart, { heuristicOnly: noModel || !closed })
+      const pendingUpgrade = Boolean(existing) && !existing.dirty && closed && existing.model === 'heuristic'
+      if (existing && !existing.dirty && !pendingUpgrade) continue
+      if (pendingUpgrade && !canUpgrade()) continue
+      const useModel = !pendingUpgrade && closed && !noModel && !rollupBudgetExhausted()
+      await buildYearBucket(sessionId, yearStart, { heuristicOnly: !useModel })
+      if (pendingUpgrade || useModel) upgrades += 1
     }
     return rolled
   }
 
+  let refreshRunning = false
+
   async function refreshAll(force = false) {
-    if (!store || !cfg.rollupEnabled()) return
-    const sessions = store.stmt.listSessions.all(500)
-    for (const session of sessions) {
-      await refreshSession(session.session_id, force)
+    if (!store || !cfg.rollupEnabled() || refreshRunning) return
+    refreshRunning = true
+    try {
+      const sessions = store.stmt.listSessions.all(500)
+      for (const session of sessions) {
+        await refreshSession(session.session_id, force)
+      }
+    } finally {
+      refreshRunning = false
     }
   }
 

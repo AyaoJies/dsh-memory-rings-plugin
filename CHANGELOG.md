@@ -1,5 +1,14 @@
 # 更新日志 · Changelog
 
+## 0.0.16 — 2026-12-01
+
+- 修好「新桶不生成」：预算不足时不再中断整个小时循环，改为**只跳过模型摘要、照常创建规则桶**。
+- Fixes missing buckets: an exhausted budget no longer aborts the hour loop; it only skips model summaries while rule-based buckets are still created.
+- 候选小时改为**从新到旧**处理，今天的数据优先出现；每个会话每次最多升级 2 个桶，避免历史积压一次性烧掉预算。
+- Candidate hours are processed newest-first so today shows up immediately, and each pass upgrades at most 2 buckets per session to avoid burning the budget on the backlog.
+- 汇总任务加重入保护，5 分钟定时器不会重叠执行。
+- Adds a re-entrancy guard so the five-minute maintenance pass never overlaps itself.
+
 ## 0.0.15 — 2026-12-01
 
 - 设置项开关只在**勾选框本身或它的文字**上点击才生效，整行留白不再响应点击，避免误触改配置。
