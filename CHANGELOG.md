@@ -1,5 +1,14 @@
 # 更新日志 · Changelog
 
+## 0.0.4 — 2026-12-01
+
+- 三个检索工具在**当前会话查不到**时会自动改查全部会话，结果里带上 `sessionId` 与 `searchedAllSessions` 标记。
+- The three tools now fall back to every session when the current one has nothing, marking results with `sessionId` and `searchedAllSessions`.
+- 新增一条系统提示，告诉模型这三个工具可以跨会话回忆，避免在新会话里直接回答「没有记录」。
+- A system-prompt section now tells the model these tools reach beyond the current session, so a fresh session stops answering "no records".
+- 工具描述补充了跨会话检索的说明。
+- Tool descriptions now document the cross-session behavior.
+
 ## 0.0.3 — 2026-12-01
 
 - 当前小时、当天、当月、当年的汇总现在会即时生成（标记「进行中」），刚结束的对话马上能在数据浏览里看到。
