@@ -383,6 +383,7 @@ class Store {
         `UPDATE bucket SET dirty = 1 WHERE session_id = ? AND dimension = ? AND bucket_start = ?`,
       ),
       setWatermark: db.prepare(`UPDATE session SET last_rolled_up_hour = ? WHERE session_id = ?`),
+      markBackfilled: db.prepare(`UPDATE session SET backfilled_at = ? WHERE session_id = ?`),
       distinctHours: db.prepare(
         `SELECT DISTINCT bucket_hour AS k FROM turn WHERE session_id = ? AND bucket_hour < ? ORDER BY k ASC LIMIT 240`,
       ),
@@ -715,7 +716,7 @@ export function apply(ctx) {
     }
   }
 
-  function persistTurn(sessionId, turnNo, buf, status, endedAt) {
+  function persistTurn(sessionId, turnNo, buf, status, endedAt, options = {}) {
     if (!store) return
     const userText = buf.userParts.join('\n').trim()
     const assistantText = truncate(buf.assistantParts.join('\n').trim(), 64 * 1024).text
@@ -753,8 +754,8 @@ export function apply(ctx) {
         store.stmt.markDirty.run(sessionId, 'year', startOf(requestedAt, 'year'))
         return turnPk
       })
-      scheduleTurnSummary(sessionId, turnNo, pk)
-      void refreshSession(sessionId)
+      scheduleTurnSummary(sessionId, turnNo, pk, options)
+      if (!options.noModel) void refreshSession(sessionId)
     } catch (error) {
       ctx.logger?.warn?.(`[memory-rings] persist failed: ${error?.message || error}`)
     }
@@ -780,16 +781,18 @@ export function apply(ctx) {
     return [...tags].slice(0, 8)
   }
 
-  function scheduleTurnSummary(sessionId, turnNo, turnPk) {
+  function scheduleTurnSummary(sessionId, turnNo, turnPk, options = {}) {
     const row = store?.stmt.turnByPk.get(turnPk)
     if (!row) return
     void (async () => {
       const prompt = `用户输入：\n${String(row.user_text).slice(0, 1600)}\n\n模型回答：\n${String(row.assistant_text || '').slice(0, 2400)}`
-      const answer = await askModel(
-        '你在为对话记忆库写一句轮次摘要。只输出一句不超过 60 字的中文陈述句，说明这一轮用户要什么、结果如何；保留文件名、命令、报错原文；不要评价、不要推测。',
-        prompt,
-        120,
-      )
+      const answer = options.noModel
+        ? null
+        : await askModel(
+            '你在为对话记忆库写一句轮次摘要。只输出一句不超过 60 字的中文陈述句，说明这一轮用户要什么、结果如何；保留文件名、命令、报错原文；不要评价、不要推测。',
+            prompt,
+            120,
+          )
       const summary = answer || heuristics(row.user_text, row.assistant_text)
       const tags = new Set(ruleTags(`${row.user_text}\n${row.assistant_text}`, safeJson(row.tool_names, [])))
       const tagsText = [...tags].join(' ')
@@ -809,7 +812,7 @@ export function apply(ctx) {
 
   /* ---------------- rollups ---------------- */
 
-  async function buildHourBucket(sessionId, bucketStart, force = false) {
+  async function buildHourBucket(sessionId, bucketStart, options = {}) {
     const bucketEnd = addUnit(bucketStart, 'hour', 1)
     const closed = bucketEnd <= Date.now()
     const rows = store.stmt.turnsBetween.all(sessionId, bucketStart, bucketEnd, HOUR_TURN_LIMIT)
@@ -831,11 +834,13 @@ export function apply(ctx) {
     const lines = rows
       .map((row) => `${hhmm(row.requested_at)} ${row.summary || heuristics(row.user_text, row.assistant_text)}`)
       .join('\n')
-    const answer = await askModel(
-      '你在为一小时的对话记忆写摘要。输出 3–5 句中文，说明这段时间做了什么、得到什么结论、有什么没做完。只写事实，保留文件与命令原名，用绝对时间。',
-      `这一小时的轮次摘要：\n${lines.slice(0, 6000)}`,
-      400,
-    )
+    const answer = options.heuristicOnly
+      ? null
+      : await askModel(
+          '你在为一小时的对话记忆写摘要。输出 3–5 句中文，说明这段时间做了什么、得到什么结论、有什么没做完。只写事实，保留文件与命令原名，用绝对时间。',
+          `这一小时的轮次摘要：\n${lines.slice(0, 6000)}`,
+          400,
+        )
     const summary = answer || lines.slice(0, 300)
     const payload = JSON.stringify({ turns, openThreads: [] })
     const tagCounts = JSON.stringify(Object.fromEntries(tags.map((t) => [t.tag, t.n])))
@@ -960,25 +965,28 @@ export function apply(ctx) {
     return startOf(Date.now(), 'hour') - 1
   }
 
-  async function refreshSession(sessionId, force = false) {
+  async function refreshSession(sessionId, force = false, noModel = false) {
     if (!store || !cfg.rollupEnabled()) return
     const session = store.stmt.getSession.get(sessionId)
     if (!session || !session.memory_enabled) return
-    const limit = startOf(Date.now(), 'hour') + (force ? HOUR_MS : 0)
+    const now = Date.now()
+    // Include the hour in progress so the newest turns are visible right away.
+    const limit = startOf(now, 'hour') + HOUR_MS
 
     const hours = store.stmt.distinctHours.all(sessionId, limit)
     let rolled = 0
     for (const row of hours) {
       const start = row.k
-      if (rollupBudgetExhausted()) break
+      if (rollupBudgetExhausted() && !noModel) break
+      const closed = addUnit(start, 'hour', 1) <= now
       const existing = store.stmt.bucketAt.get(sessionId, 'hour', start)
-      if (existing && !existing.dirty) continue
-      if (await buildHourBucket(sessionId, start, force)) rolled += 1
+      if (noModel && existing && !existing.dirty) continue
+      if (existing && !existing.dirty && (closed ? existing.model !== 'heuristic' : true)) continue
+      if (await buildHourBucket(sessionId, start, { heuristicOnly: noModel || !closed })) rolled += 1
       else store.stmt.markDirty.run(sessionId, 'hour', start)
-      store.stmt.setWatermark.run(start, sessionId)
+      if (closed) store.stmt.setWatermark.run(start, sessionId)
     }
 
-    const now = Date.now()
     const days = store.stmt.bucketsBetween.all(sessionId, 'hour', 0, now)
     const dayStarts = new Set(days.map((h) => startOf(h.bucket_start, 'day')))
     for (const dayStart of dayStarts) {
@@ -986,9 +994,10 @@ export function apply(ctx) {
       const existing = store.stmt.bucketAt.get(sessionId, 'day', dayStart)
       // The open period is kept as a cheap rule-based partial bucket; a closed
       // period upgrades it to a model-written summary.
+      if (noModel && existing && !existing.dirty) continue
       if (existing && !existing.dirty && (closed ? existing.model !== 'heuristic' : true)) continue
-      if (closed && rollupBudgetExhausted()) continue
-      await buildDayBucket(sessionId, dayStart, { heuristicOnly: !closed })
+      if (closed && !noModel && rollupBudgetExhausted()) continue
+      await buildDayBucket(sessionId, dayStart, { heuristicOnly: noModel || !closed })
     }
 
     const daysAll = store.stmt.bucketsBetween.all(sessionId, 'day', 0, now)
@@ -996,9 +1005,10 @@ export function apply(ctx) {
     for (const monthStart of monthStarts) {
       const closed = addUnit(monthStart, 'month', 1) <= now
       const existing = store.stmt.bucketAt.get(sessionId, 'month', monthStart)
+      if (noModel && existing && !existing.dirty) continue
       if (existing && !existing.dirty && (closed ? existing.model !== 'heuristic' : true)) continue
-      if (closed && rollupBudgetExhausted()) continue
-      await buildMonthBucket(sessionId, monthStart, { heuristicOnly: !closed })
+      if (closed && !noModel && rollupBudgetExhausted()) continue
+      await buildMonthBucket(sessionId, monthStart, { heuristicOnly: noModel || !closed })
     }
 
     const monthsAll = store.stmt.bucketsBetween.all(sessionId, 'month', 0, now)
@@ -1006,9 +1016,10 @@ export function apply(ctx) {
     for (const yearStart of yearStarts) {
       const closed = addUnit(yearStart, 'year', 1) <= now
       const existing = store.stmt.bucketAt.get(sessionId, 'year', yearStart)
+      if (noModel && existing && !existing.dirty) continue
       if (existing && !existing.dirty && (closed ? existing.model !== 'heuristic' : true)) continue
-      if (closed && rollupBudgetExhausted()) continue
-      await buildYearBucket(sessionId, yearStart, { heuristicOnly: !closed })
+      if (closed && !noModel && rollupBudgetExhausted()) continue
+      await buildYearBucket(sessionId, yearStart, { heuristicOnly: noModel || !closed })
     }
     return rolled
   }
@@ -1019,6 +1030,161 @@ export function apply(ctx) {
     for (const session of sessions) {
       await refreshSession(session.session_id, force)
     }
+  }
+
+  /* ---------------- historical backfill ---------------- */
+
+  function emptyBuffer(startedAt) {
+    return {
+      turn: null,
+      requestedAt: null,
+      userParts: [],
+      assistantParts: [],
+      steps: [],
+      tools: new Set(),
+      startedAt,
+    }
+  }
+
+  /** Replay one session log into turns without invoking the model. */
+  async function ingestEvents(sessionId, header, events) {
+    ensureSession({ id: sessionId, header })
+    let buf = null
+    let turnNo = null
+    for (const event of events || []) {
+      const data = event?.data || {}
+      switch (event?.type) {
+        case 'turn/start':
+          buf = emptyBuffer(event.time)
+          buf.turn = typeof data.turn === 'number' ? data.turn : null
+          turnNo = buf.turn
+          break
+        case 'user/message': {
+          if (!buf) buf = emptyBuffer(event.time)
+          const text = textOf(data.content)
+          if (text) {
+            buf.userParts.push(text)
+            if (buf.requestedAt == null) buf.requestedAt = event.time
+          }
+          break
+        }
+        case 'assistant/message': {
+          if (!buf) buf = emptyBuffer(event.time)
+          const text = textOf(data.message?.content)
+          if (text) buf.assistantParts.push(text)
+          if (typeof data.turn === 'number') turnNo = data.turn
+          break
+        }
+        case 'tool/call': {
+          if (!buf) buf = emptyBuffer(event.time)
+          if (data.name) buf.tools.add(String(data.name))
+          const cut = truncate(`${data.name || 'tool'} ${String(data.arguments || '')}`, STEP_LIMIT)
+          buf.steps.push({
+            kind: 'tool_call',
+            at: event.time,
+            content: cut.text,
+            tool: String(data.name || ''),
+            truncated: cut.truncated,
+          })
+          break
+        }
+        case 'tool/result': {
+          if (!buf) buf = emptyBuffer(event.time)
+          const cut = truncate(textOf(data.message?.content) || '(empty result)', STEP_LIMIT)
+          buf.steps.push({
+            kind: data.error ? 'error' : 'tool_result',
+            at: event.time,
+            content: cut.text,
+            tool: null,
+            truncated: cut.truncated,
+          })
+          break
+        }
+        case 'turn/end': {
+          const number = typeof data.turn === 'number' ? data.turn : turnNo
+          if (buf && number != null) {
+            const reason = data.reason?.kind || 'completed'
+            const status =
+              reason === 'completed' ? 'ok' : reason === 'aborted' || reason === 'interrupted' ? 'aborted' : 'error'
+            persistTurn(sessionId, number, buf, status, event.time, { noModel: true })
+          }
+          buf = null
+          turnNo = null
+          break
+        }
+        default:
+          break
+      }
+      if (buf && typeof data.turn === 'number' && turnNo == null) turnNo = data.turn
+    }
+  }
+
+  let backfillState = {
+    running: false,
+    total: 0,
+    done: 0,
+    failed: 0,
+    current: null,
+    startedAt: 0,
+    finishedAt: 0,
+  }
+
+  async function runBackfill(options = {}) {
+    const sessionId = options.sessionId ? String(options.sessionId) : null
+    const limit = Math.min(Number(options.limit) || 200, 500)
+    const query = ctx.get?.('sessionQuery')
+    if (!query || typeof query.readSession !== 'function') {
+      return { running: false, reason: 'session-query-unavailable', ...backfillState }
+    }
+    if (backfillState.running) return backfillState
+
+    let ids = []
+    if (sessionId) {
+      ids = [sessionId]
+    } else {
+      let records = []
+      try {
+        records = (await query.listSessions()) || []
+      } catch {
+        records = []
+      }
+      ids = records.map((record) => String(record.header.id))
+    }
+    const pending = ids
+      .filter((id) => {
+        const row = store.stmt.getSession.get(id)
+        return !row?.backfilled_at
+      })
+      .slice(0, limit)
+
+    backfillState = {
+      running: true,
+      total: pending.length,
+      done: 0,
+      failed: 0,
+      current: null,
+      startedAt: Date.now(),
+      finishedAt: 0,
+    }
+
+    for (const id of pending) {
+      backfillState.current = id
+      try {
+        const snapshot = await query.readSession(id)
+        await ingestEvents(id, snapshot.session, snapshot.events || [])
+        await refreshSession(id, false, true)
+        store.stmt.markBackfilled.run(Date.now(), id)
+        backfillState.done += 1
+      } catch (error) {
+        backfillState.failed += 1
+        ctx.logger?.warn?.(`[memory-rings] backfill failed for ${id}: ${error?.message || error}`)
+      }
+    }
+
+    backfillState.running = false
+    backfillState.current = null
+    backfillState.finishedAt = Date.now()
+    return backfillState
   }
 
   function rollupBudgetExhausted() {
@@ -1377,6 +1543,17 @@ export function apply(ctx) {
             if (body.sessionId) await refreshSession(String(body.sessionId), force)
             else await refreshAll(force)
             return send(200, { ok: true })
+          }
+          if (route === '/backfill' && method === 'POST') {
+            if (!backfillState.running) {
+              void runBackfill({ sessionId: body.sessionId, limit: body.limit }).catch((error) => {
+                ctx.logger?.warn?.(`[memory-rings] backfill failed: ${error?.message || error}`)
+              })
+            }
+            return send(200, { ok: true, state: backfillState })
+          }
+          if (route === '/backfill' && method === 'GET') {
+            return send(200, { ok: true, state: backfillState })
           }
           if (route === '/search' && method === 'GET') {
             const query = (url.searchParams.get('q') || '').trim()

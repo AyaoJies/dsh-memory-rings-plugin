@@ -1,5 +1,14 @@
 # 更新日志 · Changelog
 
+## 0.0.3 — 2026-12-01
+
+- 当前小时、当天、当月、当年的汇总现在会即时生成（标记「进行中」），刚结束的对话马上能在数据浏览里看到。
+- 当前小时：the current hour, day, month and year are now condensed immediately and marked as open, so the latest conversation shows up right away.
+- 新增「导入历史对话」按钮：把插件安装之前的会话日志导入记忆库，只生成规则摘要，不消耗 token。
+- New "Import history" button: replays session logs that predate the plugin into the memory store using rule-based summaries only, costing no tokens.
+- 导入会话会记录导入时间，重复点击只处理尚未导入的会话。
+- Imported sessions are stamped, so a second click only processes the remaining ones.
+
 ## 0.0.2 — 2026-12-01
 
 数据浏览页的默认时间区间向前多取一个周期，打开即能看到最近的变化。

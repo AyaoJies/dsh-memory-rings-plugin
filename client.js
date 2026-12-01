@@ -400,6 +400,17 @@ window.__ModuleLoader__.load({
       const [state, setState] = useState(null)
       const [note, setNote] = useState('')
       const [attempt, setAttempt] = useState(0)
+      const [backfill, setBackfill] = useState(null)
+
+      useEffect(() => {
+        if (!backfill?.state?.running) return
+        const timer = setInterval(() => {
+          api('/backfill')
+            .then((result) => setBackfill(result))
+            .catch(() => {})
+        }, 2000)
+        return () => clearInterval(timer)
+      }, [backfill?.state?.running])
 
       useEffect(() => {
         let alive = true
@@ -512,8 +523,30 @@ window.__ModuleLoader__.load({
           'div',
           { style: { display: 'flex', gap: 10, alignItems: 'center', paddingTop: 12 } },
           h(Button, { tone: 'primary', onClick: () => ui.setOpen(true) }, T.open),
+          h(
+            Button,
+            {
+              onClick: () => {
+                api('/backfill', { method: 'POST', body: '{}' })
+                  .then((result) => setBackfill(result))
+                  .catch(() => {})
+              },
+              disabled: Boolean(backfill?.state?.running),
+              title: ZH
+                ? '把插件安装之前的会话日志也导入记忆库；只生成规则摘要，不消耗 token'
+                : 'Import sessions that predate the plugin; uses rule-based summaries only, no tokens',
+            },
+            ZH ? '导入历史对话' : 'Import history',
+          ),
           note ? h('span', { style: { fontSize: 12, opacity: 0.65 } }, note) : null,
         ),
+        backfill?.state
+          ? h(
+              'div',
+              { style: { fontSize: 11, opacity: 0.65, paddingTop: 6 } },
+              `${backfill.state.running ? (ZH ? '正在导入' : 'importing') : ZH ? '导入结束' : 'done'} · ${backfill.state.done}/${backfill.state.total}${backfill.state.failed ? ` · ${ZH ? '失败' : 'failed'} ${backfill.state.failed}` : ''}`,
+            )
+          : null,
         h(
           'div',
           { style: { fontSize: 11, opacity: 0.55, paddingTop: 6 } },
