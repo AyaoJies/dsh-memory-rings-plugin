@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.8'
+    const CLIENT_VERSION = '0.0.9'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -673,8 +673,27 @@ window.__ModuleLoader__.load({
       // Workspaces start expanded; a session with sub-agents starts collapsed.
       const [collapsedGroups, setCollapsedGroups] = useState({})
       const [expandedNodes, setExpandedNodes] = useState({})
+      const [menu, setMenu] = useState(null)
       const toggleGroup = (key) => setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }))
       const toggleNode = (id) => setExpandedNodes((prev) => ({ ...prev, [id]: !prev[id] }))
+
+      useEffect(() => {
+        if (!menu) return
+        const close = () => setMenu(null)
+        const onKey = (event) => {
+          if (event.key === 'Escape') setMenu(null)
+        }
+        document.addEventListener('mousedown', close)
+        document.addEventListener('keydown', onKey)
+        window.addEventListener('scroll', close, true)
+        window.addEventListener('resize', close)
+        return () => {
+          document.removeEventListener('mousedown', close)
+          document.removeEventListener('keydown', onKey)
+          window.removeEventListener('scroll', close, true)
+          window.removeEventListener('resize', close)
+        }
+      }, [menu])
 
       const row = (node, depth, canDelete = false) => {
         const kids = Array.isArray(node.children) ? node.children : []
@@ -685,7 +704,17 @@ window.__ModuleLoader__.load({
           { key: `${node.sessionId}:${depth}` },
           h(
             'div',
-            { style: { display: 'flex', alignItems: 'stretch', paddingLeft: depth * 10 } },
+            {
+              onContextMenu:
+                canDelete && onDelete
+                  ? (event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setMenu({ x: event.clientX, y: event.clientY, node })
+                    }
+                  : undefined,
+              style: { display: 'flex', alignItems: 'stretch', paddingLeft: depth * 10 },
+            },
             kids.length
               ? h(
                   'button',
@@ -747,33 +776,6 @@ window.__ModuleLoader__.load({
                   .join(' · '),
               ),
             ),
-            canDelete && onDelete
-              ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    title: ZH ? '删除该会话的全部记忆' : 'Delete all memory for this session',
-                    'aria-label': ZH ? '删除该会话的全部记忆' : 'Delete all memory for this session',
-                    onClick: (event) => {
-                      event.stopPropagation()
-                      onDelete(node)
-                    },
-                    style: {
-                      width: 20,
-                      flex: '0 0 20px',
-                      border: 'none',
-                      background: 'transparent',
-                      color: 'inherit',
-                      opacity: 0.6,
-                      cursor: 'pointer',
-                      fontSize: 13,
-                      padding: 0,
-                      lineHeight: 1,
-                    },
-                  },
-                  '✕',
-                )
-              : null,
           ),
           kids.length && open
             ? h(
@@ -832,6 +834,11 @@ window.__ModuleLoader__.load({
       const hasNothing = !(groups || []).length && !(loose || []).length
       if (hasNothing) return h('div', { style: { fontSize: 12, opacity: 0.6, padding: 8 } }, T.noSessions)
 
+      const viewportWidth = typeof window === 'undefined' ? 1200 : window.innerWidth
+      const viewportHeight = typeof window === 'undefined' ? 800 : window.innerHeight
+      const menuLeft = menu ? Math.min(menu.x + 8, viewportWidth - 150) : 0
+      const menuTop = menu ? Math.min(menu.y + 8, viewportHeight - 48) : 0
+
       return h(
         'div',
         { style: { display: 'grid', gap: 2 } },
@@ -840,8 +847,54 @@ window.__ModuleLoader__.load({
           ? h(
               'div',
               { style: { marginTop: 8 } },
-              h('div', { style: { fontSize: 11, opacity: 0.5, padding: '4px 6px' } }, ZH ? '未归属工作区' : 'No workspace'),
+              h(
+                'div',
+                { style: { fontSize: 11, opacity: 0.5, padding: '4px 6px' } },
+                ZH ? '未归属工作区' : 'No workspace',
+                h(
+                  'span',
+                  { style: { opacity: 0.7, marginLeft: 6 } },
+                  ZH ? '（右键可删除）' : '(right-click to delete)',
+                ),
+              ),
               ...loose.map((node) => row(node, 1, true)),
+            )
+          : null,
+        menu && onDelete
+          ? h(
+              'div',
+              {
+                onMouseDown: (event) => event.stopPropagation(),
+                style: { position: 'fixed', left: menuLeft, top: menuTop, zIndex: 9600 },
+              },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  title: menu.node.title || menu.node.sessionId,
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    const target = menu.node
+                    setMenu(null)
+                    onDelete(target)
+                  },
+                  style: {
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    border: '1px solid #d06a6a66',
+                    background: 'var(--dsw-alias-bg-overlay, Canvas)',
+                    color: '#e06c6c',
+                    borderRadius: 8,
+                    padding: '6px 11px',
+                    fontSize: 12.5,
+                    cursor: 'pointer',
+                    boxShadow: '0 8px 22px rgba(0, 0, 0, 0.28)',
+                  },
+                },
+                '✕',
+                ZH ? '删除记忆' : 'Delete memory',
+              ),
             )
           : null,
       )

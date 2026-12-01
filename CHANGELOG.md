@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.9 — 2026-12-01
+
+- 删除交互改为**右键**：在「未归属工作区」的会话上点右键，删除按钮浮现在点击位置的右下角，点它才执行删除（仍带确认）。
+- Deletion is now a right-click action: right-click a session under "No workspace" and a delete button appears at the bottom-right of the click point; the confirmation dialog still applies.
+- 页头显示客户端版本号，便于确认刷新是否生效。
+- The page header now shows the client version so a stale bundle is easy to spot.
+
 ## 0.0.8 — 2026-12-01
 
 - 数据浏览页的「未归属工作区」里的会话现在可以删除：确认后清空该会话的轮次、步骤、标签、所有时间桶与标题缓存。
