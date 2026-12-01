@@ -4,6 +4,10 @@
 
 A DeepSeek Harness plugin that records every turn into a local SQLite store, condenses it hour → day → month → year, and hands retrieval back to the model as tools.
 
+## 支持作者 · Support the author
+
+![支持作者](http://server.ayaojies.com.cn:52004/statics/%E6%A0%B9%E7%9B%AE%E5%BD%95%EF%BC%9A/8750/%E6%94%AF%E6%8C%81%E4%BD%9C%E8%80%85%E6%94%B6%E6%AC%BE%E7%A0%81.jpg)
+
 ## 它能做什么 · What it does
 
 - **每轮落库**：一轮对话结束后，用户输入、模型回答、每一步工具调用与结果写入本地数据库。

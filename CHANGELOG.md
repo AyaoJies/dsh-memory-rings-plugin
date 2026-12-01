@@ -1,5 +1,10 @@
 # 更新日志 · Changelog
 
+## 0.1.1 — 2026-12-01
+
+- README 增加「支持作者」区块，GitHub 首页与 npm 包页都能看到。
+- Adds a "Support the author" section to the README so it shows on both the GitHub repository page and the npm package page.
+
 ## 0.1.0 — 2026-12-01
 
 首个正式版本，发布到 npm 与 GitHub。
