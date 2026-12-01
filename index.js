@@ -1418,11 +1418,16 @@ export function apply(ctx) {
     {
       name: 'memory_now',
       description:
-        'Return the current local date and time, plus ready-to-use labels for "this hour", "today", "yesterday", "last week", "last month" and "this year" in the exact formats the other memory tools accept. Call it first whenever the user speaks in relative time ("上个月我做了什么", "三天前"), so the query range is computed from the real clock instead of a guess.',
+        'Return the current local time as one short line: 当前时间：yyyy-MM-dd HH:mm:ss 星期X. Call it before answering any relative-time request ("上个月", "三天前", "今天上午") and compute the query range from that line instead of guessing.',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
-      output: textOutput(),
+      output: {
+        schema: { type: 'string' },
+        render(_args, value) {
+          return [{ type: 'text', text: String(value) }]
+        },
+      },
       async execute() {
-        return nowPayload()
+        return currentTimeLine()
       },
     },
   ]
@@ -1452,60 +1457,17 @@ export function apply(ctx) {
     return out
   }
 
-  /** Current time plus labels the other tools accept directly. */
-  function nowPayload() {
+  /** One line: 当前时间：2026-12-01 09:20:59 星期二 */
+  function currentTimeLine() {
     const now = Date.now()
     const p = partsOf(now)
-    const offsetMinutes = Math.round(offsetAt(now) / 60000)
-    const sign = offsetMinutes >= 0 ? '+' : '-'
-    const abs = Math.abs(offsetMinutes)
-    const iso = `${p.y}-${pad(p.mo)}-${pad(p.d)}T${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
-    const dayStart = startOf(now, 'day')
-    const monthStart = startOf(now, 'month')
-    const lastMonthStart = addUnit(monthStart, 'month', -1)
-    const hourStart = startOf(now, 'hour')
     let weekday = ''
     try {
       weekday = new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, weekday: 'long' }).format(new Date(now))
     } catch {
       weekday = ''
     }
-    return {
-      ok: true,
-      timeZone: TZ,
-      iso,
-      local: `${p.y}-${pad(p.mo)}-${pad(p.d)} ${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`,
-      weekday,
-      epochMs: now,
-      labels: {
-        currentHour: labelOf(hourStart, 'hour'),
-        today: labelOf(dayStart, 'day'),
-        yesterday: labelOf(addUnit(dayStart, 'day', -1), 'day'),
-        last7DaysFrom: labelOf(addUnit(dayStart, 'day', -6), 'day'),
-        currentMonth: labelOf(monthStart, 'month'),
-        lastMonth: labelOf(lastMonthStart, 'month'),
-        currentYear: labelOf(now, 'year'),
-        lastYear: String(p.y - 1),
-      },
-      ranges: {
-        hourToolToday: { startHour: `${labelOf(dayStart, 'day')} 00`, endHour: `${labelOf(dayStart, 'day')} 23` },
-        hourToolYesterday: {
-          startHour: `${labelOf(addUnit(dayStart, 'day', -1), 'day')} 00`,
-          endHour: `${labelOf(addUnit(dayStart, 'day', -1), 'day')} 23`,
-        },
-        dayToolLastMonth: {
-          from: labelOf(lastMonthStart, 'day'),
-          to: labelOf(addUnit(monthStart, 'day', -1), 'day'),
-        },
-        turnToolLastMonth: {
-          from: `${labelOf(lastMonthStart, 'day')} 00:00`,
-          to: `${labelOf(monthStart, 'day')} 00:00`,
-        },
-        yearToolFrom: '2026',
-        yearToolTo: labelOf(now, 'year'),
-      },
-      hint: '用 labels 里的值直接填 memory_bucket_ymd 的 value，或 ranges 里的值填 memory_hour / memory_turn 的起止时间；需要跨会话时再传 includeOtherSessions=true。',
-    }
+    return `当前时间：${p.y}-${pad(p.mo)}-${pad(p.d)} ${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}${weekday ? ` ${weekday}` : ''}`
   }
 
   function parseInstant(value) {
@@ -1532,8 +1494,8 @@ export function apply(ctx) {
       name: 'memory-rings',
       order: 88,
       text: [
-        '对话记忆（Memory rings）：memory_bucket_ymd / memory_hour / memory_turn 可以回忆过去的对话，memory_now 返回当前时间。',
-        '用户用相对时间说话（「上个月」「三天前」「今天上午」）时，先用 memory_now 取当前时间与可用区间标签，再据此填查询参数，不要自己猜日期。',
+        '对话记忆（Memory rings）：memory_bucket_ymd / memory_hour / memory_turn 可以回忆过去的对话，memory_now 返回一行当前时间。',
+        '用户用相对时间说话（「上个月」「三天前」「今天上午」）时，先用 memory_now 取到当前时间，再据此推算查询区间，不要自己猜日期。',
         '这三个检索工具默认只查当前会话；如果问的是可能发生在其他会话的历史，先按默认查一次，查不到（返回 reason=empty 且带 sessionOnly）时，',
         '把 includeOtherSessions 设为 true 再查一次，结果里的 sessionId 表示那段对话属于哪个会话。',
         '回答时请写明内容来自哪个会话、大概什么时间；只讲检索到的事实。',

@@ -1,5 +1,10 @@
 # 更新日志 · Changelog
 
+## 0.0.7 — 2026-12-01
+
+- 精简 `memory_now` 的输出：只返回一行 `当前时间：yyyy-MM-dd HH:mm:ss 星期X`，不再返回大段标签与区间。
+- Simplifies `memory_now`: it now returns a single line `当前时间：yyyy-MM-dd HH:mm:ss 星期X` instead of the full label/range payload.
+
 ## 0.0.6 — 2026-12-01
 
 - 新增工具 `memory_now`：返回当前时间，以及「当前小时 / 今天 / 昨天 / 近 7 天 / 本月 / 上月 / 今年 / 去年」等可直接填入检索参数的标签和区间。

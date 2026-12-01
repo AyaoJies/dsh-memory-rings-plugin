@@ -12,8 +12,8 @@ A DeepSeek Harness plugin that records every turn into a local SQLite store, con
 - **Condensed over time**: hour → day → month → year; each level reads only the level below, so a summary never re-reads the raw log.
 - **三个检索工具**：`memory_bucket_ymd` 取一条年/月/日桶；`memory_hour` 取小时区间摘要（区间收缩到单小时时返回原文）；`memory_turn` 按轮次号、区间或时间段取原文。
 - **Three retrieval tools**: `memory_bucket_ymd` for one year/month/day bucket, `memory_hour` for hourly digests (a single-hour range also returns the originals), `memory_turn` for turns by number, range, or time window.
-- **时间工具**：`memory_now` 返回当前时间，以及「今天 / 昨天 / 上个月 / 今年」等可直接填进检索参数的标签，模型遇到相对时间时先调用它。
-- **Time tool**: `memory_now` returns the current time plus labels such as today / yesterday / last month / this year, ready to feed into the retrieval parameters; the model calls it first whenever the user speaks in relative time.
+- **时间工具**：`memory_now` 只返回一行当前时间（含星期），模型遇到相对时间时先调用它再推算查询区间。
+- **Time tool**: `memory_now` returns a single line with the current local time and weekday; the model calls it first and derives the query range from it.
 - **数据浏览页**：全窗口页面，按「工作区 → 会话 → 子会话」展示，支持小时 / 天 / 月 / 年切换与时间区间选择。
 - **Data browser**: a full-window page grouped as workspace → session → sub-agent session, with hour/day/month/year granularity and a time range.
 - **会话级开关**：对话标题栏上的「记忆 开/关」，关闭后写入继续，汇总与检索暂停。
