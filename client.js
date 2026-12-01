@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.14'
+    const CLIENT_VERSION = '0.0.15'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -183,8 +183,13 @@ window.__ModuleLoader__.load({
     }
 
     function Switch({ label, checked, onChange, disabled }) {
+      // Only the box and the text toggle: the padded row stays inert so a stray
+      // click cannot flip a setting.
+      const toggle = () => {
+        if (!disabled) onChange(!checked)
+      }
       return h(
-        'label',
+        'div',
         {
           style: {
             display: 'flex',
@@ -192,7 +197,6 @@ window.__ModuleLoader__.load({
             gap: 10,
             padding: '7px 0',
             fontSize: 13,
-            cursor: disabled ? 'not-allowed' : 'pointer',
             opacity: disabled ? 0.5 : 1,
           },
         },
@@ -201,9 +205,25 @@ window.__ModuleLoader__.load({
           checked: Boolean(checked),
           disabled,
           onChange: (event) => onChange(event.target.checked),
-          style: { width: 14, height: 14, accentColor: '#4c9a63' },
+          style: {
+            width: 14,
+            height: 14,
+            accentColor: '#4c9a63',
+            cursor: disabled ? 'not-allowed' : 'pointer',
+            flex: '0 0 auto',
+          },
         }),
-        h('span', null, label),
+        h(
+          'span',
+          {
+            onClick: toggle,
+            style: {
+              cursor: disabled ? 'not-allowed' : 'pointer',
+              userSelect: 'none',
+            },
+          },
+          label,
+        ),
       )
     }
 

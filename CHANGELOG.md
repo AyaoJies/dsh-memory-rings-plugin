@@ -1,5 +1,10 @@
 # 更新日志 · Changelog
 
+## 0.0.15 — 2026-12-01
+
+- 设置项开关只在**勾选框本身或它的文字**上点击才生效，整行留白不再响应点击，避免误触改配置。
+- A setting toggle now flips only when the box itself or its label text is clicked; the padded row no longer reacts, so a stray click cannot change the config.
+
 ## 0.0.14 — 2026-12-01
 
 - 右键删除按钮改为按浮层坐标定位并直接以最终位置渲染，不再出现「先跳到远处再回弹」的跳动。
