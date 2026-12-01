@@ -1,5 +1,10 @@
 # 更新日志 · Changelog
 
+## 0.0.14 — 2026-12-01
+
+- 右键删除按钮改为按浮层坐标定位并直接以最终位置渲染，不再出现「先跳到远处再回弹」的跳动。
+- The delete button is now positioned against the overlay box and painted at its final spot, so it no longer jumps from a wrong offset before settling.
+
 ## 0.0.13 — 2026-12-01
 
 - 右键删除对**所有会话**开放：工作区里的会话、子会话、未归属会话都能删除其记忆。

@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.13'
+    const CLIENT_VERSION = '0.0.14'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -669,49 +669,12 @@ window.__ModuleLoader__.load({
     }
 
     /** Workspace → session → sub-agent tree, mirroring the app's sidebar. */
-    function SessionTree({ groups, loose, selectedId, onSelect, onDelete }) {
+    function SessionTree({ groups, loose, selectedId, onSelect, onDelete, onOpenMenu }) {
       // Workspaces start expanded; a session with sub-agents starts collapsed.
       const [collapsedGroups, setCollapsedGroups] = useState({})
       const [expandedNodes, setExpandedNodes] = useState({})
-      const [menu, setMenu] = useState(null)
-      const menuRef = useRef(null)
       const toggleGroup = (key) => setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }))
       const toggleNode = (id) => setExpandedNodes((prev) => ({ ...prev, [id]: !prev[id] }))
-
-      // A transformed/clipped ancestor can turn `position: fixed` into a
-      // containing-block offset. Measure the rendered position once and correct
-      // it, so the button always lands right under the pointer.
-      useEffect(() => {
-        if (!menu || !menuRef.current) return
-        const rect = menuRef.current.getBoundingClientRect()
-        const dx = menu.x + 4 - rect.left
-        const dy = menu.y + 4 - rect.top
-        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-          setMenu((current) =>
-            current
-              ? { ...current, dx: (current.dx || 0) + dx, dy: (current.dy || 0) + dy }
-              : current,
-          )
-        }
-      }, [menu])
-
-      useEffect(() => {
-        if (!menu) return
-        const close = () => setMenu(null)
-        const onKey = (event) => {
-          if (event.key === 'Escape') setMenu(null)
-        }
-        document.addEventListener('click', close)
-        document.addEventListener('keydown', onKey)
-        window.addEventListener('scroll', close, true)
-        window.addEventListener('resize', close)
-        return () => {
-          document.removeEventListener('click', close)
-          document.removeEventListener('keydown', onKey)
-          window.removeEventListener('scroll', close, true)
-          window.removeEventListener('resize', close)
-        }
-      }, [menu])
 
       const row = (node, depth, canDelete = Boolean(onDelete)) => {
         const kids = Array.isArray(node.children) ? node.children : []
@@ -728,7 +691,7 @@ window.__ModuleLoader__.load({
                   ? (event) => {
                       event.preventDefault()
                       event.stopPropagation()
-                      setMenu({ x: event.clientX, y: event.clientY, dx: 0, dy: 0, node })
+                      onOpenMenu?.(node, event)
                     }
                   : undefined,
               style: { display: 'flex', alignItems: 'stretch', paddingLeft: depth * 10 },
@@ -852,9 +815,6 @@ window.__ModuleLoader__.load({
       const hasNothing = !(groups || []).length && !(loose || []).length
       if (hasNothing) return h('div', { style: { fontSize: 12, opacity: 0.6, padding: 8 } }, T.noSessions)
 
-      const menuLeft = menu ? menu.x + 4 + (menu.dx || 0) : 0
-      const menuTop = menu ? menu.y + 4 + (menu.dy || 0) : 0
-
       return h(
         'div',
         { style: { display: 'grid', gap: 2 } },
@@ -874,45 +834,6 @@ window.__ModuleLoader__.load({
               ...loose.map((node) => row(node, 1, true)),
             )
           : null,
-        menu && onDelete
-          ? h(
-              'div',
-              {
-                ref: menuRef,
-                onMouseDown: (event) => event.stopPropagation(),
-                onClick: (event) => event.stopPropagation(),
-                style: { position: 'fixed', left: menuLeft, top: menuTop, zIndex: 9600 },
-              },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  title: menu.node.title || menu.node.sessionId,
-                  onClick: (event) => {
-                    event.stopPropagation()
-                    const target = menu.node
-                    setMenu(null)
-                    onDelete(target)
-                  },
-                  style: {
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    border: '1px solid #d06a6a66',
-                    background: 'var(--dsw-alias-bg-overlay, Canvas)',
-                    color: '#e06c6c',
-                    borderRadius: 8,
-                    padding: '6px 11px',
-                    fontSize: 12.5,
-                    cursor: 'pointer',
-                    boxShadow: '0 8px 22px rgba(0, 0, 0, 0.28)',
-                  },
-                },
-                '✕',
-                ZH ? '删除记忆' : 'Delete memory',
-              ),
-            )
-          : null,
       )
     }
 
@@ -929,6 +850,39 @@ window.__ModuleLoader__.load({
       const [loading, setLoading] = useState(false)
       const [detail, setDetail] = useState(null)
       const [error, setError] = useState('')
+      const [menu, setMenu] = useState(null)
+      const overlayRef = useRef(null)
+
+      // Menu coordinates are relative to the overlay box, so it paints at the
+      // right place on the very first frame instead of jumping after a measure.
+      const openMenu = useCallback((node, event) => {
+        const rect = overlayRef.current?.getBoundingClientRect()
+        const x = event.clientX - (rect?.left ?? 0) + 4
+        const y = event.clientY - (rect?.top ?? 0) + 4
+        setMenu({
+          node,
+          x: Math.min(x, (rect?.width ?? 800) - 130),
+          y: Math.min(y, (rect?.height ?? 600) - 46),
+        })
+      }, [])
+
+      useEffect(() => {
+        if (!menu) return
+        const close = () => setMenu(null)
+        const onKey = (event) => {
+          if (event.key === 'Escape') setMenu(null)
+        }
+        document.addEventListener('click', close)
+        document.addEventListener('keydown', onKey)
+        window.addEventListener('scroll', close, true)
+        window.addEventListener('resize', close)
+        return () => {
+          document.removeEventListener('click', close)
+          document.removeEventListener('keydown', onKey)
+          window.removeEventListener('scroll', close, true)
+          window.removeEventListener('resize', close)
+        }
+      }, [menu])
 
       useEffect(() => {
         if (!open) return
@@ -1080,6 +1034,7 @@ window.__ModuleLoader__.load({
       const layers = h(
         'div',
         {
+          ref: overlayRef,
           style: {
             position: 'fixed',
             top: inset,
@@ -1156,6 +1111,7 @@ window.__ModuleLoader__.load({
               loose: state?.loose || [],
               selectedId: sessionId,
               onDelete: removeSession,
+              onOpenMenu: openMenu,
               onSelect: (id) => {
                 setDetail(null)
                 setSessionId(id)
@@ -1365,6 +1321,45 @@ window.__ModuleLoader__.load({
             ),
           ),
         ),
+        menu && removeSession
+          ? h(
+              'div',
+              {
+                key: 'memory-rings-menu',
+                onMouseDown: (event) => event.stopPropagation(),
+                onClick: (event) => event.stopPropagation(),
+                style: { position: 'absolute', left: menu.x, top: menu.y, zIndex: 9600 },
+              },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  title: menu.node.title || menu.node.sessionId,
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    const target = menu.node
+                    setMenu(null)
+                    removeSession(target)
+                  },
+                  style: {
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    border: '1px solid #d06a6a66',
+                    background: 'var(--dsw-alias-bg-overlay, Canvas)',
+                    color: '#e06c6c',
+                    borderRadius: 8,
+                    padding: '6px 11px',
+                    fontSize: 12.5,
+                    cursor: 'pointer',
+                    boxShadow: '0 8px 22px rgba(0, 0, 0, 0.28)',
+                  },
+                },
+                '✕',
+                ZH ? '删除记忆' : 'Delete memory',
+              ),
+            )
+          : null,
       )
       return layers
     }
