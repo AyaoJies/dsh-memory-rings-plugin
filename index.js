@@ -1009,7 +1009,7 @@ export function apply(ctx) {
     let upgrades = 0
     // One switch governs every model call: the summary toggle and the budget.
     const modelBlocked = () => noModel || !cfg.llmEnabled() || rollupBudgetExhausted()
-    const canUpgrade = () => upgrades < UPGRADE_CAP && !modelBlocked()
+    const canUpgrade = () => (UPGRADE_CAP === 0 || upgrades < UPGRADE_CAP) && !modelBlocked()
 
     const hours = store.stmt.distinctHours.all(sessionId, limit)
     let rolled = 0
@@ -2176,7 +2176,8 @@ function createSettings() {
     upgradeCap() {
       const value = Number(get('rollup.upgradeCap') ?? 10)
       if (!Number.isFinite(value)) return 10
-      return Math.max(1, Math.min(200, Math.round(value)))
+      if (value <= 0) return 0 // 0 means "no cap"
+      return Math.min(200, Math.round(value))
     },
     retrievalEnabled: () => get('retrieval.enabled') !== false,
     llmEnabled: () => get('llm.enabled') !== false,

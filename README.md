@@ -69,7 +69,7 @@ Every option lives in the plugin's settings section, is stored in the plugin's o
 | 允许模型检索记忆 | Let the model search memory | 开 on | 关闭后三个工具不可用 Off disables the three tools |
 | 使用大模型生成记忆摘要 | Use a model for memory summaries | 开 on | 关闭后不再调模型，桶仍按规则生成 Off stops model calls; rule-based buckets continue |
 | 摘要模型 | Summary model | `deepseek-account` / `deepseek-flash` | 生成摘要所用模型 Model used to write summaries |
-| 单次摘要生成数量 | Summaries per pass | 10 | 每次维护最多升级多少个桶 How many buckets upgrade per maintenance pass |
+| 单次摘要生成最大会话数量（0=不限） | Max summaries per pass (0 = unlimited) | 10 | 每次维护最多升级多少个历史桶，0 表示不限 How many historical buckets upgrade per pass; 0 means no cap |
 | 每日 token 预算 | Daily token budget | 200000 | 超出后摘要退化为规则文本 Above it summaries fall back to rule-based text |
 | 保留天数 | Retention days | 0 | `0` 表示永久保留 `0` keeps everything |
 

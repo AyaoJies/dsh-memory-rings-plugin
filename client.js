@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.23'
+    const CLIENT_VERSION = '0.0.24'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -32,7 +32,10 @@ window.__ModuleLoader__.load({
       provider: ZH ? '提供方' : 'Provider',
       modelName: ZH ? '模型' : 'Model',
       budget: ZH ? '每日 token 预算' : 'Daily token budget',
-      batch: ZH ? '单次摘要生成数量' : 'Summaries per pass',
+      batch: ZH ? '单次摘要生成最大会话数量（0=不限）' : 'Max summaries per pass (0 = unlimited)',
+      batchHint: ZH
+        ? '控制每次维护任务最多升级多少个历史桶（把规则摘要换成模型摘要）'
+        : 'How many historical buckets a maintenance pass may upgrade from rule summaries to model summaries',
       retention: ZH ? '保留天数（0 = 永久）' : 'Retention days (0 = keep)',
       useLlm: ZH ? '使用大模型生成记忆摘要' : 'Use a model for memory summaries',
       saved: ZH ? '已保存' : 'Saved',
@@ -549,7 +552,7 @@ window.__ModuleLoader__.load({
               h('input', {
                 style: { ...inputStyle, width: 64 },
                 type: 'number',
-                min: 1,
+                min: 0,
                 max: 200,
                 defaultValue: config['rollup.upgradeCap'] ?? 10,
                 onBlur: (event) => {
@@ -557,6 +560,28 @@ window.__ModuleLoader__.load({
                   if (Number.isFinite(next) && next !== config['rollup.upgradeCap']) save('rollup.upgradeCap', next)
                 },
               }),
+              h(
+                'span',
+                {
+                  title: T.batchHint,
+                  'aria-label': T.batchHint,
+                  style: {
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: 14,
+                    height: 14,
+                    borderRadius: '50%',
+                    border: '1px solid currentColor',
+                    fontSize: 9,
+                    lineHeight: 1,
+                    opacity: 0.5,
+                    cursor: 'help',
+                    marginLeft: 2,
+                  },
+                },
+                '?',
+              ),
               h('span', { style: { fontSize: 12, opacity: 0.7, marginLeft: 12 } }, T.budget),
               h('input', {
                 style: { ...inputStyle, width: 100 },

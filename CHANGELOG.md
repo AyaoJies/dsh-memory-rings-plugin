@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.24 — 2026-12-01
+
+- 「单次摘要生成数量」改名为「单次摘要生成最大会话数量（0=不限）」，设为 0 时不再限制每次升级的桶数量。
+- Renames the batch limit to "Max summaries per pass (0 = unlimited)"; zero now removes the cap entirely.
+- 设置项后面加了「?」，悬停显示它的作用说明。
+- Adds a "?" affordance next to the setting with a hover explanation.
+
 ## 0.0.23 — 2026-12-01
 
 - 新增设置「单次摘要生成数量」（默认 10），位于摘要模型与每日 token 预算之间，用来控制每次维护最多升级多少个桶。
