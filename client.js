@@ -15,6 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
+    const CLIENT_VERSION = '0.0.8'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -763,9 +764,9 @@ window.__ModuleLoader__.load({
                       border: 'none',
                       background: 'transparent',
                       color: 'inherit',
-                      opacity: 0.4,
+                      opacity: 0.6,
                       cursor: 'pointer',
-                      fontSize: 12,
+                      fontSize: 13,
                       padding: 0,
                       lineHeight: 1,
                     },
@@ -1037,7 +1038,12 @@ window.__ModuleLoader__.load({
               borderBottom: '1px solid color-mix(in oklab, currentColor 14%, transparent)',
             },
           },
-          h('div', { style: { fontWeight: 600, fontSize: 14 } }, `${T.title} · ${ZH ? '数据浏览' : 'Data browser'}`),
+          h(
+            'div',
+            { style: { fontWeight: 600, fontSize: 14 } },
+            `${T.title} · ${ZH ? '数据浏览' : 'Data browser'}`,
+            h('span', { style: { fontSize: 11, fontWeight: 400, opacity: 0.45, marginLeft: 8 } }, `v${CLIENT_VERSION}`),
+          ),
           h('div', { style: { flex: 1 } }),
           h(Button, { onClick: () => ui.setOpen(false) }, T.close),
         ),
