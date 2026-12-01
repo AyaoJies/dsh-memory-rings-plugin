@@ -829,7 +829,7 @@ window.__ModuleLoader__.load({
         }
       }, [open])
 
-      // Default range: the whole current period of the chosen dimension.
+      // Default range: the current period plus one look-back step.
       useEffect(() => {
         const now = new Date()
         const year = now.getFullYear()
@@ -838,16 +838,16 @@ window.__ModuleLoader__.load({
         let from
         let to
         if (dimension === 'hour') {
-          // Today, 00:00 through 23:00 (inclusive).
-          from = new Date(year, month, date, 0, 0, 0, 0)
+          // Yesterday 00:00 through today 23:00 (inclusive).
+          from = new Date(year, month, date - 1, 0, 0, 0, 0)
           to = new Date(year, month, date, 23, 0, 0, 0)
         } else if (dimension === 'day') {
-          // First through last day of this month.
-          from = new Date(year, month, 1, 0, 0, 0, 0)
+          // First day of the previous month through the last day of this month.
+          from = new Date(year, month - 1, 1, 0, 0, 0, 0)
           to = new Date(year, month + 1, 0, 0, 0, 0, 0)
         } else if (dimension === 'month') {
-          // First through last month of this year.
-          from = new Date(year, 0, 1, 0, 0, 0, 0)
+          // January of the previous year through December of this year.
+          from = new Date(year - 1, 0, 1, 0, 0, 0, 0)
           to = new Date(year, 11, 1, 0, 0, 0, 0)
         } else {
           // 2026 through the current year (inclusive).
