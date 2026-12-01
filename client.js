@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.0.11'
+    const CLIENT_VERSION = '0.0.12'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -1123,7 +1123,7 @@ window.__ModuleLoader__.load({
                 setDetail(null)
                 setError('')
                 try {
-                  setState(await api('/state'))
+                  setState(await api('/state?fresh=1'))
                 } catch {
                   /* keep the current snapshot */
                 }

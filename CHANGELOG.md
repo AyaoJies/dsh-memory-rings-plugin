@@ -1,5 +1,10 @@
 # 更新日志 · Changelog
 
+## 0.0.12 — 2026-12-01
+
+- 刷新按钮改为强制重新读取会话语料：`GET /state?fresh=1` 会跳过 60 秒缓存，重新枚举 DSH 会话并预热标题。
+- The Refresh button now forces a corpus re-read: `GET /state?fresh=1` skips the 60-second cache, re-enumerates DSH sessions and warms titles again.
+
 ## 0.0.11 — 2026-12-01
 
 - 数据浏览页「关闭」左侧新增「刷新」按钮：重新拉取会话列表、配置与当前时间段的数据后再展示。

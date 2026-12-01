@@ -1564,7 +1564,7 @@ export function apply(ctx) {
           if (!store) return send(503, { ok: false, reason: 'store-unavailable' })
 
           if (route === '/state' && method === 'GET') {
-            return send(200, { ok: true, ...(await statePayload()) })
+            return send(200, { ok: true, ...(await statePayload(url.searchParams.get('fresh') === '1')) })
           }
           if (route === '/buckets' && method === 'GET') {
             const sessionId = url.searchParams.get('sessionId') || ''
@@ -1828,9 +1828,13 @@ export function apply(ctx) {
     }
   }
 
-  async function statePayload() {
+  async function statePayload(fresh = false) {
     const rows = store.stmt.listSessions.all(200)
-    if (Date.now() - extrasState.at > 60_000) void refreshExtras()
+    if (fresh) {
+      await withTimeout(refreshExtras(), 4000)
+    } else if (Date.now() - extrasState.at > 60_000) {
+      void refreshExtras()
+    }
     const extras = extrasState.rows.map((row) => ({ ...row }))
 
     const wanted = rows.map((row) => row.session_id)
