@@ -1,5 +1,14 @@
 # 更新日志 · Changelog
 
+## 0.0.5 — 2026-12-01
+
+- 取消上一版的「自动跨会话回退」：检索**默认严格只查当前会话**，只有显式传 `includeOtherSessions: true` 才会查全部会话。
+- Removes the automatic cross-session fallback from 0.0.4: retrieval now strictly stays in the current session unless `includeOtherSessions: true` is passed.
+- 当前会话查不到时，返回 `reason: empty` + `sessionOnly: true` + `otherSessionsWithData: N`，提示可以带参数重试。
+- An empty in-session result now returns `reason: empty`, `sessionOnly: true` and `otherSessionsWithData: N`, hinting that the same query can be retried with the flag.
+- 系统提示改为：先按默认查一次，查不到再带 `includeOtherSessions` 重试。
+- The system prompt now says: query the current session first, then retry with `includeOtherSessions` when it comes back empty.
+
 ## 0.0.4 — 2026-12-01
 
 - 三个检索工具在**当前会话查不到**时会自动改查全部会话，结果里带上 `sessionId` 与 `searchedAllSessions` 标记。

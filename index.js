@@ -1258,7 +1258,7 @@ export function apply(ctx) {
     {
       name: 'memory_bucket_ymd',
       description:
-        'Read one condensed memory bucket for a year, month, or day. Use when the user refers to a past period ("上周三", "上个月", "10 月") and asks what was discussed or decided then. Returns the stored bucket record: summary, key points, tags, and counts. Only one bucket per call; it never returns message originals — use memory_turn for those. When the current session has no record for that period, every session is searched automatically and each result carries its sessionId, so a brand-new session can still answer questions about past months.',
+        'Read one condensed memory bucket for a year, month, or day. Use when the user refers to a past period ("上周三", "上个月", "10 月") and asks what was discussed or decided then. Returns the stored bucket record: summary, key points, tags, and counts. Only one bucket per call; it never returns message originals — use memory_turn for those. Searches the current session by default; when the user is asking about history from other conversations, pass includeOtherSessions=true and each result carries its sessionId.',
       parameters: {
         type: 'object',
         properties: {
@@ -1284,28 +1284,22 @@ export function apply(ctx) {
         }
         const row = bucketOf(sessionId, dimension, start)
         if (row) return { ok: true, bucket: pickBucketFields(row) }
-        // Nothing in this session: look across every session automatically, so a
-        // fresh session can still answer "what did we do in October".
-        const others = allSessionsBuckets(dimension, start)
-        if (!others.length) {
-          return {
-            ok: false,
-            reason: 'empty',
-            hint: 'No bucket for that period in this session or any other session. It may simply have no conversations.',
-          }
-        }
+        // Stay inside the current session by default. Tell the caller that the
+        // same bucket may exist in other sessions, and that opting in is one flag.
+        const elsewhere = allSessionsBuckets(dimension, start).filter((bucket) => bucket.sessionId !== sessionId)
         return {
-          ok: true,
-          buckets: others,
-          searchedAllSessions: true,
-          note: 'The current session had no records for that period, so every session was searched instead.',
+          ok: false,
+          reason: 'empty',
+          sessionOnly: true,
+          hint: 'No bucket for that period in this session. Pass includeOtherSessions=true to search every session.',
+          ...(elsewhere.length ? { otherSessionsWithData: elsewhere.length } : {}),
         }
       },
     },
     {
       name: 'memory_hour',
       description:
-        'Read hourly memory buckets over a time range of at most 24 hours. Returns one digest per hour (summary, tags, turn list). When the range narrows to a single hour, the original messages of that hour are included. Use it to locate "three hours ago" or "this morning" conversations before reading details. When the current session has nothing in that range, every session is searched automatically (results carry sessionId).',
+        'Read hourly memory buckets over a time range of at most 24 hours. Returns one digest per hour (summary, tags, turn list). When the range narrows to a single hour, the original messages of that hour are included. Use it to locate "three hours ago" or "this morning" conversations before reading details. Searches the current session by default; pass includeOtherSessions=true to search every session.',
       parameters: {
         type: 'object',
         properties: {
@@ -1328,25 +1322,31 @@ export function apply(ctx) {
         if (to - from >= 24 * HOUR_MS) return { ok: false, reason: 'range-too-wide', limitHours: 24 }
 
         const rows = []
-        let searchedAllSessions = Boolean(args?.includeOtherSessions)
         if (args?.includeOtherSessions) {
-          const sessions = store.stmt.listSessions.all(500)
-          for (const session of sessions) {
-            for (const row of store.stmt.bucketsBetween.all(session.session_id, 'hour', from, to + HOUR_MS)) rows.push(row)
+          for (const session of store.stmt.listSessions.all(500)) {
+            rows.push(...store.stmt.bucketsBetween.all(session.session_id, 'hour', from, to + HOUR_MS))
           }
         } else {
           rows.push(...store.stmt.bucketsBetween.all(sessionId, 'hour', from, to + HOUR_MS))
-          if (!rows.length) {
-            // Fall back to every session so a new session can still recall.
+        }
+        if (!rows.length) {
+          let elsewhere = 0
+          if (!args?.includeOtherSessions) {
             for (const session of store.stmt.listSessions.all(500)) {
-              for (const row of store.stmt.bucketsBetween.all(session.session_id, 'hour', from, to + HOUR_MS)) rows.push(row)
+              if (session.session_id === sessionId) continue
+              elsewhere += store.stmt.bucketsBetween.all(session.session_id, 'hour', from, to + HOUR_MS).length
             }
-            searchedAllSessions = rows.length > 0
+          }
+          return {
+            ok: false,
+            reason: 'empty',
+            sessionOnly: !args?.includeOtherSessions,
+            hint: 'No hourly bucket in this session for that range. Pass includeOtherSessions=true to search every session.',
+            ...(elsewhere ? { otherSessionsWithData: elsewhere } : {}),
           }
         }
-        if (!rows.length) return { ok: false, reason: 'empty' }
         const buckets = rows.map(pickBucketFields)
-        if (searchedAllSessions) {
+        if (args?.includeOtherSessions) {
           for (const bucket of buckets) bucket.searchedAllSessions = true
         }
         if (buckets.length === 1) {
@@ -1359,7 +1359,7 @@ export function apply(ctx) {
     {
       name: 'memory_turn',
       description:
-        'Read original turn records: by turn number, by a turn-number range, or by a time range. Use it after locating an hour or day and needing the exact words, or when the user names a turn. Returns user input and assistant answer per turn. Time-range lookups fall back to every session when the current one has no matching turn.',
+        'Read original turn records: by turn number, by a turn-number range, or by a time range. Use it after locating an hour or day and needing the exact words, or when the user names a turn. Returns user input and assistant answer per turn. Searches the current session by default; pass includeOtherSessions=true to search every session.',
       parameters: {
         type: 'object',
         properties: {
@@ -1395,14 +1395,22 @@ export function apply(ctx) {
           if (from == null || to == null) return { ok: false, reason: 'invalid-range' }
           if (args?.includeOtherSessions) {
             const rows = store.stmt.globalTurnsByTime.all(from, to, 50)
-            return rows.length ? { ok: true, turns: rows.map((row) => withSteps(row, withOriginal)) } : { ok: false, reason: 'empty' }
+            return rows.length
+              ? { ok: true, turns: rows.map((row) => withSteps(row, withOriginal)), searchedAllSessions: true }
+              : { ok: false, reason: 'empty' }
           }
           const own = store.stmt.turnsByTime.all(sessionId, from, to, 50)
           if (own.length) return { ok: true, turns: own.map((row) => withSteps(row, withOriginal)) }
-          const rows = store.stmt.globalTurnsByTime.all(from, to, 50)
-          return rows.length
-            ? { ok: true, turns: rows.map((row) => withSteps(row, withOriginal)), searchedAllSessions: true }
-            : { ok: false, reason: 'empty' }
+          const elsewhere = store.stmt.globalTurnsByTime
+            .all(from, to, 50)
+            .filter((row) => row.session_id !== sessionId).length
+          return {
+            ok: false,
+            reason: 'empty',
+            sessionOnly: true,
+            hint: 'No turn in this session for that range. Pass includeOtherSessions=true to search every session.',
+            ...(elsewhere ? { otherSessionsWithData: elsewhere } : {}),
+          }
         }
         return { ok: false, reason: 'missing-criteria' }
       },
@@ -1459,9 +1467,9 @@ export function apply(ctx) {
       order: 88,
       text: [
         '对话记忆（Memory rings）：memory_bucket_ymd / memory_hour / memory_turn 可以回忆过去的对话。',
-        '当用户问起「上个月」「10 月」「之前那次」「我们做过什么」这类跨会话的历史，不要因为当前会话是新的就说没有记录：',
-        '这三个工具在当前会话查不到时会自动检索所有会话，返回结果里的 sessionId 表示那段对话属于哪个会话。',
-        '回答时请写明内容来自哪个会话、大概什么时间；只讲检索到的事实，不要补充没有依据的细节。',
+        '这三个工具默认只查当前会话；如果用户问的是「上个月」「10 月」「之前那次」「我们做过什么」这类可能发生在其他会话的历史，',
+        '先按默认查一次；查不到（返回 reason=empty 且带 sessionOnly）时，把 includeOtherSessions 设为 true 再查一次，',
+        '结果里的 sessionId 表示那段对话属于哪个会话。回答时请写明内容来自哪个会话、大概什么时间；只讲检索到的事实。',
       ].join(''),
     })
   })
