@@ -1,5 +1,12 @@
 # 更新日志 · Changelog
 
+## 0.0.8 — 2026-12-01
+
+- 数据浏览页的「未归属工作区」里的会话现在可以删除：确认后清空该会话的轮次、步骤、标签、所有时间桶与标题缓存。
+- Sessions under "No workspace" in the data browser can now be deleted: after a confirmation, all of that session's turns, steps, tags, buckets and cached title are removed.
+- 删除通过 `POST /memory-rings/api/session/delete` 完成，返回被删除的行数。
+- Deletion runs through `POST /memory-rings/api/session/delete` and returns the affected row counts.
+
 ## 0.0.7 — 2026-12-01
 
 - 精简 `memory_now` 的输出：只返回一行 `当前时间：yyyy-MM-dd HH:mm:ss 星期X`，不再返回大段标签与区间。

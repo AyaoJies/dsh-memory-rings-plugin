@@ -1608,6 +1608,12 @@ export function apply(ctx) {
               session: row ? { sessionId: row.session_id, memoryEnabled: Boolean(row.memory_enabled) } : null,
             })
           }
+          if (route === '/session/delete' && method === 'POST') {
+            const sessionId = String(body.sessionId || '')
+            if (!sessionId) return send(400, { ok: false, reason: 'missing-session' })
+            const counts = deleteSessionData(sessionId)
+            return send(200, { ok: true, sessionId, ...counts })
+          }
           if (route === '/session' && method === 'POST') {
             const sessionId = String(body.sessionId || '')
             if (!sessionId) return send(400, { ok: false, reason: 'missing-session' })
@@ -1951,6 +1957,30 @@ export function apply(ctx) {
     }
     sortNodes(roots)
     return roots
+  }
+
+  /** Remove every memory row that belongs to one session. */
+  function deleteSessionData(sessionId) {
+    const counts = { turns: 0, steps: 0, tags: 0, buckets: 0, titles: 0 }
+    const turnPks = store.db.prepare(`SELECT turn_pk FROM turn WHERE session_id = ?`).all(sessionId).map((row) => row.turn_pk)
+    const delStep = store.db.prepare(`DELETE FROM step WHERE turn_pk = ?`)
+    const delTag = store.db.prepare(`DELETE FROM tag WHERE turn_pk = ?`)
+    const delTurn = store.db.prepare(`DELETE FROM turn WHERE session_id = ?`)
+    const delBucket = store.db.prepare(`DELETE FROM bucket WHERE session_id = ?`)
+    const delTitle = store.db.prepare(`DELETE FROM title_cache WHERE session_id = ?`)
+    const delSession = store.db.prepare(`DELETE FROM session WHERE session_id = ?`)
+    store.tx(() => {
+      counts.turns = turnPks.length
+      for (const pk of turnPks) {
+        counts.steps += Number(delStep.run(pk).changes || 0)
+        counts.tags += Number(delTag.run(pk).changes || 0)
+      }
+      delTurn.run(sessionId)
+      counts.buckets = Number(delBucket.run(sessionId).changes || 0)
+      counts.titles = Number(delTitle.run(sessionId).changes || 0)
+      delSession.run(sessionId)
+    })
+    return counts
   }
 
   ctx.effect(() => () => {

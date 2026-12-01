@@ -668,14 +668,14 @@ window.__ModuleLoader__.load({
     }
 
     /** Workspace → session → sub-agent tree, mirroring the app's sidebar. */
-    function SessionTree({ groups, loose, selectedId, onSelect }) {
+    function SessionTree({ groups, loose, selectedId, onSelect, onDelete }) {
       // Workspaces start expanded; a session with sub-agents starts collapsed.
       const [collapsedGroups, setCollapsedGroups] = useState({})
       const [expandedNodes, setExpandedNodes] = useState({})
       const toggleGroup = (key) => setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }))
       const toggleNode = (id) => setExpandedNodes((prev) => ({ ...prev, [id]: !prev[id] }))
 
-      const row = (node, depth) => {
+      const row = (node, depth, canDelete = false) => {
         const kids = Array.isArray(node.children) ? node.children : []
         const open = Boolean(expandedNodes[node.sessionId])
         const selected = selectedId === node.sessionId
@@ -746,6 +746,33 @@ window.__ModuleLoader__.load({
                   .join(' · '),
               ),
             ),
+            canDelete && onDelete
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    title: ZH ? '删除该会话的全部记忆' : 'Delete all memory for this session',
+                    'aria-label': ZH ? '删除该会话的全部记忆' : 'Delete all memory for this session',
+                    onClick: (event) => {
+                      event.stopPropagation()
+                      onDelete(node)
+                    },
+                    style: {
+                      width: 20,
+                      flex: '0 0 20px',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'inherit',
+                      opacity: 0.4,
+                      cursor: 'pointer',
+                      fontSize: 12,
+                      padding: 0,
+                      lineHeight: 1,
+                    },
+                  },
+                  '✕',
+                )
+              : null,
           ),
           kids.length && open
             ? h(
@@ -757,7 +784,7 @@ window.__ModuleLoader__.load({
                     paddingLeft: 4,
                   },
                 },
-                ...kids.map((child) => row(child, depth + 1)),
+                ...kids.map((child) => row(child, depth + 1, canDelete)),
               )
             : null,
         )
@@ -813,7 +840,7 @@ window.__ModuleLoader__.load({
               'div',
               { style: { marginTop: 8 } },
               h('div', { style: { fontSize: 11, opacity: 0.5, padding: '4px 6px' } }, ZH ? '未归属工作区' : 'No workspace'),
-              ...loose.map((node) => row(node, 1)),
+              ...loose.map((node) => row(node, 1, true)),
             )
           : null,
       )
@@ -925,6 +952,34 @@ window.__ModuleLoader__.load({
         [sessionId, dimension, fromText, toText],
       )
 
+      const removeSession = useCallback(
+        async (node) => {
+          if (!node?.sessionId) return
+          const label = node.title || node.sessionId
+          const ok = window.confirm(
+            ZH
+              ? `删除「${label}」的全部记忆？\n\n会清空该会话的轮次、步骤、标签、所有时间桶和标题缓存，不可恢复。`
+              : `Delete all memory for "${label}"?\n\nThis removes its turns, steps, tags, buckets and cached title. It cannot be undone.`,
+          )
+          if (!ok) return
+          try {
+            await api('/session/delete', { method: 'POST', body: JSON.stringify({ sessionId: node.sessionId }) })
+          } catch {
+            return
+          }
+          if (sessionId === node.sessionId) {
+            setSessionId('')
+            setRows([])
+          }
+          try {
+            setState(await api('/state'))
+          } catch {
+            /* the next poll or reopen will refresh */
+          }
+        },
+        [sessionId],
+      )
+
       useEffect(() => {
         if (open && sessionId) {
           setRows([])
@@ -1003,6 +1058,7 @@ window.__ModuleLoader__.load({
               groups: state?.workspaces || [],
               loose: state?.loose || [],
               selectedId: sessionId,
+              onDelete: removeSession,
               onSelect: (id) => {
                 setDetail(null)
                 setSessionId(id)
