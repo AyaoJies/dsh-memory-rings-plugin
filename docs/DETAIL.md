@@ -58,6 +58,8 @@ Turns DeepSeek Harness conversations into a searchable, time-layered local memor
 | 允许模型检索 | Let the model search memory | 开 on | 关闭后三个工具不可用 Off disables the tools |
 | 使用大模型生成摘要 | Use a model for summaries | 开 on | 关闭后不调模型，桶仍按规则生成 Off stops model calls; rule buckets continue |
 | 摘要模型 | Summary model | `deepseek-account` / `deepseek-flash` | 生成摘要所用模型 Model used for summaries |
+| 推理等级 | Reasoning | off | 摘要调用的思考强度，off 表示不思考 Thinking effort; off disables thinking |
+| 单条摘要最大 token 数量 | Max tokens per summary | 3000 | 单次摘要输出的上限 Output ceiling for one summary |
 | 单次摘要生成最大会话数量（0=不限） | Max summaries per pass (0 = unlimited) | 10 | 每次维护最多升级多少个历史桶，0 = 不限 How many buckets upgrade per pass; 0 = no cap |
 | 每日 token 预算 | Daily token budget | 200000 | 超出后退化为规则摘要 Above it summaries fall back to rules |
 | 保留天数 | Retention days | 0 | 0 表示永久 0 keeps everything |

@@ -1,5 +1,20 @@
 # 更新日志 · Changelog
 
+## 0.1.3 — 2026-12-02
+
+- 每日 token 预算按**本地日期**自动归零：之前只在插件启动时检查一次、且用的是 UTC 日期，导致跨天后设置页仍显示昨天的用量，预算判断也会被昨天的数字挡住。
+- The daily token budget now rolls over at **local midnight**: the check used to run only at plugin start and compared UTC dates, so a long-running host kept showing yesterday's usage and the budget gate stayed blocked.
+- 四层摘要统一为**清单式**：小时按轮次一行、天按小时一行、月按天一行、年按月一行，末尾可带一行「小结：…」。
+- All four rollups are now list-shaped: one line per turn for hours, per hour for days, per day for months, per month for years, with an optional closing "小结" line.
+- 小时摘要改用**每轮完整原文**：用户输入与助手正式回答都不再截断，思考过程与工具调用不参与；天/月/年不再截断下级摘要，并按【时间标签】分段标注来源。
+- Hour summaries now read the **full text of each turn**: the user's words and the assistant's formal answer are no longer truncated, while thinking and tool traffic stay out. Day/month/year summaries no longer truncate the level below and label every block with its time.
+- 新增设置「推理等级」（默认 off，即不思考）与「单条摘要最大 token 数量」（默认 3000），生成摘要时的推理强度与输出上限都由它们控制。
+- New settings: "Reasoning" (default off) and "Max tokens per summary" (default 3000); both control summary generation directly.
+- 设置页把「单次摘要生成最大会话数量」与「每日 token 预算」移到下一行，为新增的两项腾出位置。
+- The settings page moves the per-pass cap and the daily budget to a second row to make room for the two new controls.
+- 模型输出被上限截断时会追加「…（输出达到上限，内容未写完）」，不再出现无声的半截摘要。
+- When output hits the ceiling the summary ends with "…（输出达到上限，内容未写完）", so a truncated digest is no longer silent.
+
 ## 0.1.2 — 2026-12-01
 
 - 修复设置区出现在**其他插件**详情页的问题：之前只有「带斜杠的包名」才算数，于是子智能体等官方页面也被当成本插件，设置项串页显示。现在仅当页面主体确实指向本插件时才渲染。

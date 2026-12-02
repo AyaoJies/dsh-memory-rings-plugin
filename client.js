@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.1.2'
+    const CLIENT_VERSION = '0.1.3'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -38,6 +38,8 @@ window.__ModuleLoader__.load({
         : 'How many historical buckets a maintenance pass may upgrade from rule summaries to model summaries',
       retention: ZH ? '保留天数（0 = 永久）' : 'Retention days (0 = keep)',
       useLlm: ZH ? '使用大模型生成记忆摘要（开启后需要消耗token）' : 'Use a model for memory summaries',
+      effort: ZH ? '推理等级' : 'Reasoning',
+      maxOut: ZH ? '单条摘要最大 token 数量' : 'Max tokens per summary',
       saved: ZH ? '已保存' : 'Saved',
       sessions: ZH ? '会话' : 'Sessions',
       noSessions: ZH ? '还没有记录' : 'Nothing recorded yet',
@@ -176,6 +178,14 @@ window.__ModuleLoader__.load({
     }
 
     /* ---------------- shared bits ---------------- */
+
+    /** Reasoning levels the DeepSeek adapter accepts; "off" disables thinking. */
+    const EFFORT_OPTIONS = [
+      { value: 'off', zh: 'off（不思考）', en: 'off (no thinking)' },
+      { value: 'low', zh: 'low（低）', en: 'low' },
+      { value: 'high', zh: 'high（高）', en: 'high' },
+      { value: 'max', zh: 'max（最高）', en: 'max' },
+    ]
 
     const inputStyle = {
       background: 'Field',
@@ -548,7 +558,37 @@ window.__ModuleLoader__.load({
                   if (model) save('model.model', model)
                 },
               }),
-              h('span', { style: { fontSize: 12, opacity: 0.7, marginLeft: 12 } }, T.batch),
+              h('span', { style: { fontSize: 12, opacity: 0.7, marginLeft: 12 } }, T.effort),
+              h(
+                'select',
+                {
+                  style: { ...inputStyle, minWidth: 130 },
+                  value: config['summary.reasoningEffort'] ?? 'off',
+                  onChange: (event) => save('summary.reasoningEffort', event.target.value),
+                },
+                ...EFFORT_OPTIONS.map((option) =>
+                  h('option', { key: option.value, value: option.value }, ZH ? option.zh : option.en),
+                ),
+              ),
+              h('span', { style: { fontSize: 12, opacity: 0.7, marginLeft: 12 } }, T.maxOut),
+              h('input', {
+                style: { ...inputStyle, width: 90 },
+                type: 'number',
+                min: 100,
+                max: 32000,
+                defaultValue: config['summary.maxTokens'] ?? 3000,
+                onBlur: (event) => {
+                  const next = Number(event.target.value)
+                  if (Number.isFinite(next) && next !== config['summary.maxTokens']) save('summary.maxTokens', next)
+                },
+              }),
+            )
+          : null,
+        llmOn
+          ? h(
+              'div',
+              { style: { display: 'flex', gap: 8, alignItems: 'center', paddingTop: 6, flexWrap: 'wrap' } },
+              h('span', { style: { fontSize: 12, opacity: 0.7, minWidth: 64 } }, T.batch),
               h('input', {
                 style: { ...inputStyle, width: 64 },
                 type: 'number',

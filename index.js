@@ -520,7 +520,12 @@ export function apply(ctx) {
     if (!provider || !model) return null
     const budgetLimit = cfg.dailyTokenBudget()
     if (budgetLimit > 0 && cfg.tokensSpentToday() >= budgetLimit) return null
-    try {
+
+    // Summarising stored text is mechanical work; thinking only burns the output
+    // budget. Both the effort level and the output ceiling come from settings.
+    const limit = cfg.summaryMaxTokens()
+    const configuredEffort = cfg.summaryEffort()
+    const call = async (reasoningEffort) => {
       // A stalled provider must never hold the maintenance pass forever.
       const signal =
         typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
@@ -532,26 +537,44 @@ export function apply(ctx) {
         system,
         signal,
         temperature: 0,
-        maxTokens,
+        maxTokens: limit,
+        ...(reasoningEffort ? { reasoningEffort } : {}),
         messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
       })
       let deltas = ''
       let blocks = ''
       let usage = null
+      let cutOff = false
       for await (const chunk of chunks) {
         if (chunk?.type === 'text-delta') deltas += chunk.text
         else if (chunk?.type === 'block-end' && chunk.block?.type === 'text') blocks += chunk.block.text
         else if (chunk?.type === 'usage' && chunk.usage) usage = chunk.usage
         else if (chunk?.type === 'finish') {
           if (chunk.usage) usage = chunk.usage
-          if (chunk.reason?.kind !== 'stop') break
+          if (chunk.reason?.kind !== 'stop') {
+            // "length" means the model ran out of output budget mid-sentence.
+            if (chunk.reason?.kind === 'length' || chunk.reason?.kind === 'max-tokens') cutOff = true
+            break
+          }
         }
       }
-      const text = (blocks || deltas).trim()
-      const spent = usageTokens(usage)
+      return { text: (blocks || deltas).trim(), usage, cutOff }
+    }
+
+    try {
+      let result
+      try {
+        result = await call(configuredEffort)
+      } catch (error) {
+        if (!/reasoning effort|thinking/i.test(String(error?.message || error))) throw error
+        result = await call(undefined)
+      }
+      const text = result.text
+      const spent = usageTokens(result.usage)
       cfg.setTokensSpentToday(cfg.tokensSpentToday() + (spent > 0 ? spent : Math.ceil((prompt.length + text.length) / 4)))
       rememberModelError(null)
-      return text || null
+      if (!text) return null
+      return result.cutOff ? `${text}\n…（输出达到上限，内容未写完）` : text
     } catch (error) {
       rememberModelError(error)
       ctx.logger?.warn?.(`[memory-rings] model call failed: ${error?.message || error}`)
@@ -800,6 +823,21 @@ export function apply(ctx) {
     return [first, tail ? `→ ${tail}` : ''].filter(Boolean).join(' ') || '（无内容）'
   }
 
+  /** Cut on a line boundary so a fallback summary never ends mid-sentence. */
+  function clipLines(text, max) {
+    const value = String(text || '')
+    if (value.length <= max) return value
+    const keep = value.slice(0, max)
+    const cut = keep.lastIndexOf('\n')
+    return cut > 0 ? keep.slice(0, cut) : keep
+  }
+
+  /** Collapse a multi-line rollup into one line, for use as the next level's input. */
+  function oneLine(text) {
+    return String(text || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  }
   function ruleTags(text, tools) {
     const tags = new Set()
     for (const tool of tools) tags.add(tool)
@@ -862,17 +900,22 @@ export function apply(ctx) {
       brief: briefOfTurn(row),
       tags: tagsOf(row),
     }))
+    // Full turn content, no truncation: only the user's own words and the
+    // assistant's formal text (thinking and tool traffic never reach this table).
     const lines = rows
-      .map((row) => `${hhmm(row.requested_at)} ${row.summary || heuristics(row.user_text, row.assistant_text)}`)
+      .map((row) => `【${hhmm(row.requested_at)}】\n用户：${String(row.user_text || '').trim()}\n助手：${String(row.assistant_text || '').trim()}`)
+      .join('\n\n')
+    const ruleLines = rows
+      .map((row) => `${hhmm(row.requested_at)} ${heuristics(row.user_text, row.assistant_text)}`)
       .join('\n')
     const answer = options.heuristicOnly
       ? null
       : await askModel(
-          '你在为一小时的对话记忆写摘要。输出 3–5 句中文，说明这段时间做了什么、得到什么结论、有什么没做完。只写事实，保留文件与命令原名，用绝对时间。',
-          `这一小时的轮次摘要：\n${lines.slice(0, 6000)}`,
-          400,
+          '你在为一小时的对话记忆写摘要。输入是这一小时每一轮的完整提问与回答，按时间顺序排列。按轮次逐条输出：每条占一行，以 HH:mm 开头，一行说清这一轮做了什么、结论如何；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测。',
+          `这一小时的轮次原文：\n\n${lines}`,
+          1600,
         )
-    const summary = answer || lines.slice(0, 300)
+    const summary = answer || clipLines(ruleLines, 300)
     const payload = JSON.stringify({ turns, openThreads: [] })
     const tagCounts = JSON.stringify(Object.fromEntries(tags.map((t) => [t.tag, t.n])))
     store.tx(() => {
@@ -897,17 +940,22 @@ export function apply(ctx) {
       }
     }
     const activeHours = hours.filter((h) => h.turn_count > 0).map((h) => ({ label: labelOf(h.bucket_start, 'hour'), turnCount: h.turn_count }))
-    const lines = hours
+    // Every hour summary is labelled with the hour it covers and passed in full.
+    const promptLines = hours
       .filter((h) => h.summary)
-      .map((h) => `${labelOf(h.bucket_start, 'hour')} ${h.summary}`)
+      .map((h) => `【${labelOf(h.bucket_start, 'hour')}】\n${h.summary}`)
+      .join('\n\n')
+    const ruleLines = hours
+      .filter((h) => h.summary)
+      .map((h) => `${labelOf(h.bucket_start, 'hour')} ${oneLine(h.summary)}`)
       .join('\n')
     const answer = options.heuristicOnly
       ? null
       : await askModel(
-      '你在为一天的对话记忆写摘要。输出不超过 300 字的中文：当天主题、关键结论、遗留待办。只写事实。',
-      `当天的小时摘要：\n${lines.slice(0, 8000)}`,
-      500,
-    )
+          '你在为一天的对话记忆写摘要。输入按小时分段，每段以【YYYY-MM-DDTHH】标注所属小时。按小时逐条输出：每条占一行，以该小时的标签“YYYY-MM-DDTHH”开头，一行说清这一小时做了什么、结论如何；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测。',
+          `当天的小时摘要：\n\n${promptLines}`,
+          1800,
+        )
     const payload = JSON.stringify({
       themes: answer ? [{ title: '当日主线', summary: answer, refs: [] }] : [],
       highlights: [],
@@ -918,7 +966,7 @@ export function apply(ctx) {
     store.tx(() => {
       store.stmt.upsertBucket.run(
         sessionId, 'day', dayStart, dayEnd, labelOf(dayStart, 'day'), TZ, Math.round(offsetAt(dayStart) / 60000),
-        turnCount, addUnit(dayStart, 'day', 1) <= Date.now() ? 'complete' : 'partial', answer || lines.slice(0, 500),
+        turnCount, addUnit(dayStart, 'day', 1) <= Date.now() ? 'complete' : 'partial', answer || clipLines(ruleLines, 500),
         payload, JSON.stringify(tagCounts), JSON.stringify(hours.map((h) => labelOf(h.bucket_start, 'hour'))),
         answer ? cfg.modelName() : 'heuristic', Date.now(), SCHEMA_VERSION,
       )
@@ -937,13 +985,20 @@ export function apply(ctx) {
         tagCounts[tag] = (tagCounts[tag] || 0) + n
       }
     }
-    const lines = days.filter((d) => d.summary).map((d) => `${labelOf(d.bucket_start, 'day')} ${d.summary}`).join('\n')
+    const promptLines = days
+      .filter((d) => d.summary)
+      .map((d) => `【${labelOf(d.bucket_start, 'day')}】\n${d.summary}`)
+      .join('\n\n')
+    const ruleLines = days
+      .filter((d) => d.summary)
+      .map((d) => `${labelOf(d.bucket_start, 'day')} ${oneLine(d.summary)}`)
+      .join('\n')
     const answer = options.heuristicOnly
       ? null
       : await askModel(
-      '你在为一个月的对话记忆写摘要。输出不超过 500 字的中文：本月主线、主要话题、里程碑。只写事实。',
-      `当天的日摘要：\n${lines.slice(0, 12000)}`,
-      800,
+      '你在为一个月的对话记忆写摘要。输入按天分段，每段以【YYYY-MM-DD】标注所属日期。按天逐条输出：每条占一行，以该天的标签“YYYY-MM-DD”开头，一行说清这一天做了什么、结论如何；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测。',
+      `当月的日摘要：\n\n${promptLines}`,
+      2400,
     )
     const payload = JSON.stringify({
       arc: answer ? [{ title: '本月主线', summary: answer, refs: days.map((d) => labelOf(d.bucket_start, 'day')) }] : [],
@@ -955,7 +1010,7 @@ export function apply(ctx) {
       store.stmt.upsertBucket.run(
         sessionId, 'month', monthStart, monthEnd, labelOf(monthStart, 'month'), TZ, Math.round(offsetAt(monthStart) / 60000),
         turnCount, addUnit(monthStart, 'month', 1) <= Date.now() ? 'complete' : 'partial',
-        answer || lines.slice(0, 800), payload, JSON.stringify(tagCounts),
+        answer || clipLines(ruleLines, 800), payload, JSON.stringify(tagCounts),
         JSON.stringify(days.map((d) => labelOf(d.bucket_start, 'day'))), answer ? cfg.modelName() : 'heuristic', Date.now(), SCHEMA_VERSION,
       )
     })
@@ -967,13 +1022,20 @@ export function apply(ctx) {
     const months = store.stmt.bucketsBetween.all(sessionId, 'month', yearStart, yearEnd)
     if (!months.length) return false
     const turnCount = months.reduce((sum, row) => sum + row.turn_count, 0)
-    const lines = months.filter((m) => m.summary).map((m) => `${labelOf(m.bucket_start, 'month')} ${m.summary}`).join('\n')
+    const promptLines = months
+      .filter((m) => m.summary)
+      .map((m) => `【${labelOf(m.bucket_start, 'month')}】\n${m.summary}`)
+      .join('\n\n')
+    const ruleLines = months
+      .filter((m) => m.summary)
+      .map((m) => `${labelOf(m.bucket_start, 'month')} ${oneLine(m.summary)}`)
+      .join('\n')
     const answer = options.heuristicOnly
       ? null
       : await askModel(
-      '你在为一年的对话记忆写叙事。输出不超过 600 字的中文，按月串联。只写事实。',
-      `当月的月摘要：\n${lines.slice(0, 12000)}`,
-      900,
+      '你在为一年的对话记忆写摘要。输入按月分段，每段以【YYYY-MM】标注所属月份。按月逐条输出：每条占一行，以该月的标签“YYYY-MM”开头，一行说清这个月做了什么、结论如何；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测。',
+      `当月的月摘要：\n\n${promptLines}`,
+      3000,
     )
     const payload = JSON.stringify({
       eras: [],
@@ -985,7 +1047,7 @@ export function apply(ctx) {
       store.stmt.upsertBucket.run(
         sessionId, 'year', yearStart, yearEnd, labelOf(yearStart, 'year'), TZ, Math.round(offsetAt(yearStart) / 60000),
         turnCount, addUnit(yearStart, 'year', 1) <= Date.now() ? 'complete' : 'partial',
-        answer || lines.slice(0, 900), payload, JSON.stringify({}),
+        answer || clipLines(ruleLines, 900), payload, JSON.stringify({}),
         JSON.stringify(months.map((m) => labelOf(m.bucket_start, 'month'))), answer ? cfg.modelName() : 'heuristic', Date.now(), SCHEMA_VERSION,
       )
     })
@@ -2131,6 +2193,8 @@ function createSettings() {
     'rollup.upgradeCap': 10,
     'retrieval.enabled': true,
     'llm.enabled': true,
+    'summary.reasoningEffort': 'off',
+    'summary.maxTokens': 3000,
     'model.provider': 'deepseek-account',
     'model.model': 'deepseek-flash',
     'budget.dailyTokens': 200000,
@@ -2144,6 +2208,24 @@ function createSettings() {
     return defaults[key]
   }
 
+  /**
+   * The budget is per local day. A running host never restarts at midnight, so
+   * every read has to roll the counter over itself instead of trusting the
+   * value loaded at bind time.
+   */
+  function ensureBudgetDay() {
+    const today = labelOf(Date.now(), 'day')
+    if (cache.get('budget.day') === today) return today
+    cache.set('budget.day', today)
+    cache.set('budget.today', 0)
+    try {
+      store?.stmt.setMeta.run('budget.today', JSON.stringify({ day: today, spent: 0 }))
+    } catch {
+      /* keep the in-memory reset */
+    }
+    return today
+  }
+
   return {
     bind(next) {
       store = next
@@ -2152,8 +2234,10 @@ function createSettings() {
         if (row) cache.set(key, safeJson(row.v, row.v))
       }
       const spent = store.stmt.getMeta.get('budget.today')
-      const today = new Date().toISOString().slice(0, 10)
-      if (spent && safeJson(spent.v, null)?.day === today) cache.set('budget.today', safeJson(spent.v, {}).spent ?? 0)
+      const today = labelOf(Date.now(), 'day')
+      const stored = safeJson(spent?.v, null)
+      cache.set('budget.day', today)
+      if (stored && stored.day === today) cache.set('budget.today', stored.spent ?? 0)
       else cache.set('budget.today', 0)
     },
     all() {
@@ -2181,14 +2265,26 @@ function createSettings() {
     },
     retrievalEnabled: () => get('retrieval.enabled') !== false,
     llmEnabled: () => get('llm.enabled') !== false,
+    /** Reasoning level for summary calls; "off" means no thinking at all. */
+    summaryEffort: () => String(get('summary.reasoningEffort') || 'off'),
+    /** One global ceiling for the output of any summary call. */
+    summaryMaxTokens() {
+      const value = Number(get('summary.maxTokens') ?? 3000)
+      if (!Number.isFinite(value)) return 3000
+      return Math.max(100, Math.min(32000, Math.round(value)))
+    },
     modelProvider: () => String(get('model.provider') || 'deepseek-account'),
     modelName: () => String(get('model.model') || 'deepseek-flash'),
     dailyTokenBudget: () => Number(get('budget.dailyTokens') ?? 200000),
-    tokensSpentToday: () => Number(get('budget.today') ?? 0),
+    tokensSpentToday() {
+      ensureBudgetDay()
+      return Number(cache.get('budget.today') ?? 0)
+    },
     setTokensSpentToday(value) {
+      const day = ensureBudgetDay()
       cache.set('budget.today', value)
       try {
-        store?.stmt.setMeta.run('budget.today', JSON.stringify({ day: new Date().toISOString().slice(0, 10), spent: value }))
+        store?.stmt.setMeta.run('budget.today', JSON.stringify({ day, spent: value }))
       } catch {
         /* ignore */
       }
