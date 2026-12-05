@@ -1,5 +1,20 @@
 # 更新日志 · Changelog
 
+## 0.1.4 — 2026-12-05
+
+- 检索工具输出精简：年月日只返回摘要；小时返回每小时的「时间 + 摘要」，单会话单小时额外给出每轮用户输入前 100 字、时间与轮次号。
+- Slimmer tool payloads: year/month/day return the summary only; hours return time + summary, and a single hour in one session also lists each turn's first 100 user characters with time and turn number.
+- 三个工具统一支持 `sessionId` 与分页（`page` / `total` / `hasMore`，每页 20 条），跨会话结果附带会话标题 `title`。
+- All tools accept `sessionId` and page with `page` / `total` / `hasMore` (20 per page); cross-session results carry a `title`.
+- `memory_turn` 改为 `turnNos` 数组查询：单个编号只给问与答，`includeSteps=true` 才附带工具调用与结果，多个编号永远不带步骤。
+- `memory_turn` now takes a `turnNos` array: one number returns the question and answer only, `includeSteps=true` adds tool calls and results, several numbers never include steps.
+- 天/月/年摘要改为「每小时/每天/每月一行」，输入先压成一行再喂模型，去掉重复的日期前缀，并在提示词里限制每行 256 字（不做代码截断）。
+- Day/month/year summaries are now one line per hour/day/month, feed a single flattened line per child, drop duplicated date prefixes, and ask for at most 256 characters per line (no hard truncation).
+- 数据浏览：摘要段落之间空一行；轮次详情支持 Markdown 预览/原文切换；图片按角色展示，支持原尺寸查看、滚轮缩放与拖动平移。
+- Data browser: a blank line between summary paragraphs; turn details switch between Markdown preview and raw text; images render by role with an original-size viewer supporting wheel zoom and drag panning.
+- 图片消息现在会被记录：`turn` 表新增 `images` 列，纯图片消息写入 `［图片］` 占位，并提供 `/attachment/<id>` 路由读取原图；启动时自动补齐最近缺图的轮次（也可 `POST /repair`）。
+- Image messages are now stored: a new `images` column, a `［图片］` placeholder for image-only turns, and an `/attachment/<id>` route serving the original file; recent turns missing images are repaired on startup (or via `POST /repair`).
+
 ## 0.1.3 — 2026-12-02
 
 - 每日 token 预算按**本地日期**自动归零：之前只在插件启动时检查一次、且用的是 UTC 日期，导致跨天后设置页仍显示昨天的用量，预算判断也会被昨天的数字挡住。

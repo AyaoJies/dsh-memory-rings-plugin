@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = '/memory-rings/api'
-    const CLIENT_VERSION = '0.1.3'
+    const CLIENT_VERSION = '0.1.4'
     const ZH = typeof navigator !== 'undefined' && String(navigator.language || '').toLowerCase().startsWith('zh')
 
     const T = {
@@ -175,6 +175,17 @@ window.__ModuleLoader__.load({
       if (!ms) return ''
       const d = new Date(ms)
       return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    }
+
+    /** One blank line between summary paragraphs so long digests stay readable. */
+    function formatSummary(text) {
+      const value = String(text || '').trim()
+      if (!value) return '—'
+      return value
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join('\n\n')
     }
 
     /* ---------------- shared bits ---------------- */
@@ -698,7 +709,493 @@ window.__ModuleLoader__.load({
 
     /* ---------------- data browser ---------------- */
 
-    function TurnView({ target, onBack }) {
+    /* ---------------- markdown preview ---------------- */
+
+    const MD_INLINE_RULES = [
+      {
+        re: /`([^`]+)`/,
+        el: (m) =>
+          h(
+            'code',
+            {
+              style: {
+                background: 'color-mix(in oklab, currentColor 12%, transparent)',
+                padding: '1px 4px',
+                borderRadius: 4,
+                fontSize: '0.94em',
+              },
+            },
+            m[1].replace(/\\\|/g, '|'),
+          ),
+      },
+      {
+        re: /!?\[([^\]]*)\]\(([^)\s]+)\)/,
+        el: (m) =>
+          h(
+            'a',
+            { href: m[2], target: '_blank', rel: 'noreferrer', style: { color: '#6aa9ff', textDecoration: 'underline' } },
+            m[1] || m[2],
+          ),
+      },
+      { re: /\*\*([^*]+)\*\*/, el: (m) => h('strong', null, m[1]) },
+      { re: /~~([^~]+)~~/, el: (m) => h('del', null, m[1]) },
+      { re: /\*([^*]+)\*/, el: (m) => h('em', null, m[1]) },
+    ]
+
+    /** Plain markdown text: keep it literal but honour escaped pipes. */
+    function mdText(text) {
+      return String(text || '').replace(/\\\|/g, '|')
+    }
+
+    /** Inline markdown: code, links, bold, strike, italic. Text nodes stay escaped. */
+    function inlineNodes(text) {
+      const nodes = []
+      let rest = String(text || '')
+      let guard = 0
+      while (rest && guard < 300) {
+        guard += 1
+        let best = null
+        for (const rule of MD_INLINE_RULES) {
+          const m = rule.re.exec(rest)
+          if (m && (best === null || m.index < best.m.index)) best = { m, rule }
+        }
+        if (!best) break
+        if (best.m.index > 0) nodes.push(mdText(rest.slice(0, best.m.index)))
+        nodes.push(best.rule.el(best.m))
+        rest = rest.slice(best.m.index + best.m[0].length)
+      }
+      if (rest) nodes.push(mdText(rest))
+      return nodes
+    }
+
+    const mdPreStyle = {
+      margin: '8px 0',
+      padding: 10,
+      borderRadius: 8,
+      background: 'color-mix(in oklab, currentColor 9%, transparent)',
+      whiteSpace: 'pre-wrap',
+      wordBreak: 'break-word',
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+      fontSize: 12,
+      lineHeight: 1.55,
+    }
+
+    /** Block-level markdown: fences, headings, rules, quotes, lists, tables, paragraphs. */
+    function markdownBlocks(text) {
+      const lines = String(text || '').replace(/\r\n/g, '\n').split('\n')
+      const blocks = []
+      let i = 0
+      let key = 0
+      const nextKey = () => `md-${(key += 1)}`
+
+      while (i < lines.length) {
+        const line = lines[i]
+        if (!line.trim()) {
+          i += 1
+          continue
+        }
+
+        const fence = /^```(.*)$/.exec(line)
+        if (fence) {
+          const buf = []
+          i += 1
+          while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+            buf.push(lines[i])
+            i += 1
+          }
+          i += 1
+          blocks.push(h('pre', { key: nextKey(), style: mdPreStyle }, h('code', null, buf.join('\n'))))
+          continue
+        }
+
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+        if (heading) {
+          const size = [19, 17, 15.5, 14.5, 13.5, 13][heading[1].length - 1]
+          blocks.push(
+            h(
+              'div',
+              { key: nextKey(), style: { fontSize: size, fontWeight: 700, margin: '12px 0 6px', lineHeight: 1.4 } },
+              ...inlineNodes(heading[2]),
+            ),
+          )
+          i += 1
+          continue
+        }
+
+        if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+          blocks.push(
+            h('hr', {
+              key: nextKey(),
+              style: { border: 'none', borderTop: '1px solid color-mix(in oklab, currentColor 20%, transparent)', margin: '10px 0' },
+            }),
+          )
+          i += 1
+          continue
+        }
+
+        if (/^>\s?/.test(line)) {
+          const buf = []
+          while (i < lines.length && /^>\s?/.test(lines[i])) {
+            buf.push(lines[i].replace(/^>\s?/, ''))
+            i += 1
+          }
+          blocks.push(
+            h(
+              'div',
+              {
+                key: nextKey(),
+                style: {
+                  margin: '8px 0',
+                  paddingLeft: 10,
+                  borderLeft: '3px solid color-mix(in oklab, currentColor 26%, transparent)',
+                  opacity: 0.9,
+                },
+              },
+              ...inlineNodes(buf.join('\n')),
+            ),
+          )
+          continue
+        }
+
+        if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+          // Split on unescaped pipes only, then turn "\|" back into a literal pipe.
+          const cells = (row) =>
+            row
+              .trim()
+              .replace(/^\|/, '')
+              .replace(/\|$/, '')
+              .split(/(?<!\\)\|/)
+              .map((cell) => cell.replace(/\\\|/g, '|').trim())
+          const head = cells(line)
+          i += 2
+          const body = []
+          while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+            body.push(cells(lines[i]))
+            i += 1
+          }
+          blocks.push(
+            h(
+              'table',
+              { key: nextKey(), style: { borderCollapse: 'collapse', margin: '8px 0', fontSize: 12 } },
+              h('thead', null, h('tr', null, ...head.map((cell, ci) => h('th', { key: ci, style: { textAlign: 'left', padding: '4px 8px', borderBottom: '1px solid color-mix(in oklab, currentColor 22%, transparent)' } }, ...inlineNodes(cell))))),
+              h(
+                'tbody',
+                null,
+                ...body.map((row, ri) =>
+                  h('tr', { key: ri }, ...row.map((cell, ci) => h('td', { key: ci, style: { padding: '4px 8px', borderBottom: '1px solid color-mix(in oklab, currentColor 10%, transparent)' } }, ...inlineNodes(cell)))),
+                ),
+              ),
+            ),
+          )
+          continue
+        }
+
+        const listItem = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line)
+        if (listItem) {
+          const ordered = /\d/.test(listItem[2])
+          const items = []
+          while (i < lines.length) {
+            const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i])
+            if (!m) break
+            items.push({ depth: Math.min(2, Math.floor(m[1].length / 2)), text: m[3] })
+            i += 1
+          }
+          const renderItems = (depth) => {
+            const nodes = []
+            items.forEach((item, index) => {
+              if (item.depth !== depth) return
+              const next = items[index + 1]
+              const nested =
+                next && next.depth === depth + 1 && depth < 2
+                  ? h('div', { style: { paddingLeft: 14 } }, ...renderItems(depth + 1))
+                  : null
+              nodes.push(h('li', { key: index, style: { margin: '2px 0' } }, ...inlineNodes(item.text), nested))
+            })
+            return nodes
+          }
+          const tag = ordered ? 'ol' : 'ul'
+          blocks.push(h(tag, { key: nextKey(), style: { margin: '6px 0', paddingLeft: 22 } }, ...renderItems(0)))
+          continue
+        }
+
+        const buf = []
+        while (i < lines.length && lines[i].trim()) {
+          const current = lines[i]
+          if (
+            /^```/.test(current) ||
+            /^(#{1,6})\s/.test(current) ||
+            /^>\s?/.test(current) ||
+            /^\s*\|.*\|\s*$/.test(current) ||
+            /^\s*(?:[-*+]|\d+[.)])\s+/.test(current) ||
+            /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(current)
+          ) {
+            break
+          }
+          buf.push(current)
+          i += 1
+        }
+        const paragraph = []
+        buf.forEach((raw, index) => {
+          if (index > 0) paragraph.push(h('br', { key: `br-${index}` }))
+          paragraph.push(...inlineNodes(raw))
+        })
+        blocks.push(h('div', { key: nextKey(), style: { margin: '0 0 10px' } }, ...paragraph))
+      }
+      return blocks
+    }
+
+    /** Markdown body with a Preview / Raw switch. */
+    function MdBlock({ title, body }) {
+      const [mode, setMode] = useState('preview')
+      const raw = String(body || '')
+      const pill = (value, label) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            onClick: () => setMode(value),
+            style: {
+              border: '1px solid color-mix(in oklab, currentColor 20%, transparent)',
+              background: mode === value ? 'color-mix(in oklab, currentColor 16%, transparent)' : 'transparent',
+              color: 'inherit',
+              borderRadius: 999,
+              padding: '1px 10px',
+              fontSize: 11,
+              cursor: 'pointer',
+              opacity: mode === value ? 1 : 0.6,
+            },
+          },
+          label,
+        )
+      return h(
+        'div',
+        null,
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 } },
+          h('div', { style: { fontSize: 12, opacity: 0.65 } }, title),
+          h('div', { style: { flex: 1 } }),
+          pill('preview', ZH ? '预览' : 'Preview'),
+          pill('raw', ZH ? '原文' : 'Raw'),
+        ),
+        mode === 'preview'
+          ? h(
+              'div',
+              {
+                style: {
+                  padding: 10,
+                  borderRadius: 8,
+                  background: 'color-mix(in oklab, currentColor 6%, transparent)',
+                  fontSize: 12.5,
+                  lineHeight: 1.75,
+                  wordBreak: 'break-word',
+                },
+              },
+              ...(raw.trim() ? markdownBlocks(raw) : ['—']),
+            )
+          : h(
+              'pre',
+              {
+                style: {
+                  margin: 0,
+                  padding: 10,
+                  borderRadius: 8,
+                  background: 'color-mix(in oklab, currentColor 6%, transparent)',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  fontFamily: 'inherit',
+                  fontSize: 12,
+                },
+              },
+              raw || '—',
+            ),
+      )
+    }
+
+
+    /** Thumbnail row for the images that belong to one side of a turn. */
+    function ImageStrip({ images, onPreview }) {
+      if (!images || !images.length) return null
+      return h(
+        'div',
+        { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+        ...images.map((image) =>
+          h(
+            'button',
+            {
+              key: image.attachmentId,
+              type: 'button',
+              title: `${image.name || 'image'}${image.width ? ` · ${image.width}×${image.height}` : ''} · ${ZH ? '点击放大' : 'click to enlarge'}`,
+              onClick: () => onPreview?.(image),
+              style: {
+                display: 'block',
+                padding: 0,
+                border: '1px solid color-mix(in oklab, currentColor 18%, transparent)',
+                borderRadius: 8,
+                background: 'transparent',
+                cursor: 'zoom-in',
+                overflow: 'hidden',
+                lineHeight: 0,
+              },
+            },
+            h('img', {
+              src: image.url,
+              alt: image.name || 'image',
+              loading: 'lazy',
+              style: { maxWidth: 240, maxHeight: 180, display: 'block', objectFit: 'cover' },
+            }),
+          ),
+        ),
+      )
+    }
+
+    /** Full-window image viewer: natural size, wheel zoom, drag to pan. */
+    function Lightbox({ image, onClose }) {
+      const [scale, setScale] = useState(1)
+      const [offset, setOffset] = useState({ x: 0, y: 0 })
+      const [dragging, setDragging] = useState(false)
+      const boxRef = useRef(null)
+      const dragRef = useRef(null)
+
+      useEffect(() => {
+        const node = boxRef.current
+        if (!node) return undefined
+        const onWheel = (event) => {
+          event.preventDefault()
+          const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
+          setScale((current) => Math.min(8, Math.max(0.1, current * factor)))
+        }
+        node.addEventListener('wheel', onWheel, { passive: false })
+        return () => node.removeEventListener('wheel', onWheel)
+      }, [])
+
+      useEffect(() => {
+        const onKey = (event) => {
+          if (event.key === 'Escape') onClose()
+        }
+        document.addEventListener('keydown', onKey)
+        return () => document.removeEventListener('keydown', onKey)
+      }, [onClose])
+
+      const onPointerDown = (event) => {
+        if (event.button !== 0) return
+        dragRef.current = {
+          startX: event.clientX,
+          startY: event.clientY,
+          originX: offset.x,
+          originY: offset.y,
+          moved: 0,
+        }
+        setDragging(true)
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        } catch {
+          /* older engines keep the plain pointer stream */
+        }
+      }
+
+      const onPointerMove = (event) => {
+        const drag = dragRef.current
+        if (!drag) return
+        const dx = event.clientX - drag.startX
+        const dy = event.clientY - drag.startY
+        drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy))
+        setOffset({ x: drag.originX + dx, y: drag.originY + dy })
+      }
+
+      const onPointerUp = (event) => {
+        const drag = dragRef.current
+        dragRef.current = null
+        setDragging(false)
+        try {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        } catch {
+          /* ignore */
+        }
+        // A press without movement still closes the viewer.
+        if (drag && drag.moved < 5) onClose()
+      }
+
+      return h(
+        'div',
+        {
+          ref: boxRef,
+          onPointerDown,
+          onPointerMove,
+          onPointerUp,
+          onPointerCancel: onPointerUp,
+          style: {
+            position: 'absolute',
+            inset: 0,
+            zIndex: 9550,
+            background: 'rgba(0, 0, 0, 0.88)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            cursor: dragging ? 'grabbing' : 'grab',
+            touchAction: 'none',
+          },
+        },
+        h('img', {
+          src: image.url,
+          alt: image.name || 'image',
+          draggable: false,
+          style: {
+            transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+            transformOrigin: 'center center',
+            maxWidth: 'none',
+            maxHeight: 'none',
+            userSelect: 'none',
+            pointerEvents: 'none',
+            boxShadow: '0 20px 60px rgba(0, 0, 0, 0.55)',
+          },
+        }),
+        h(
+          'div',
+          {
+            style: {
+              position: 'absolute',
+              top: 10,
+              right: 14,
+              display: 'flex',
+              gap: 10,
+              alignItems: 'center',
+              fontSize: 12,
+              opacity: 0.85,
+              background: 'rgba(0, 0, 0, 0.35)',
+              padding: '3px 10px',
+              borderRadius: 999,
+            },
+          },
+          h('span', null, `${Math.round(scale * 100)}%`),
+          h(
+            'button',
+            {
+              type: 'button',
+              onClick: (event) => {
+                event.stopPropagation()
+                setScale(1)
+                setOffset({ x: 0, y: 0 })
+              },
+              style: {
+                border: '1px solid rgba(255,255,255,0.3)',
+                background: 'transparent',
+                color: 'inherit',
+                borderRadius: 999,
+                padding: '0 8px',
+                fontSize: 11,
+                cursor: 'pointer',
+              },
+            },
+            ZH ? '复位' : 'Reset',
+          ),
+          h('span', { style: { opacity: 0.7 } }, ZH ? '滚轮缩放 · 拖动平移 · 点击空白关闭' : 'wheel to zoom · drag to pan · click to close'),
+        ),
+      )
+    }
+
+    function TurnView({ target, onBack, onPreview }) {
       const [turn, setTurn] = useState(null)
       const [failed, setFailed] = useState(false)
       const key = `${target?.pk || ''}:${target?.sessionId || ''}:${target?.turnNo ?? ''}`
@@ -744,8 +1241,10 @@ window.__ModuleLoader__.load({
               'div',
               { style: { display: 'grid', gap: 10 } },
               h(Block, { title: ZH ? '摘要' : 'Summary', body: turn.summary || '—' }),
-              h(Block, { title: ZH ? '用户' : 'User', body: turn.user || '—' }),
-              h(Block, { title: ZH ? '回答' : 'Assistant', body: turn.assistant || '—' }),
+              h(MdBlock, { title: ZH ? '用户' : 'User', body: turn.user }),
+              h(ImageStrip, { images: (turn.images || []).filter((image) => image.role !== 'assistant'), onPreview }),
+              h(MdBlock, { title: ZH ? '回答' : 'Assistant', body: turn.assistant }),
+              h(ImageStrip, { images: (turn.images || []).filter((image) => image.role === 'assistant'), onPreview }),
               turn.stepList?.length
                 ? h(
                     'div',
@@ -984,6 +1483,7 @@ window.__ModuleLoader__.load({
       const [detail, setDetail] = useState(null)
       const [error, setError] = useState('')
       const [menu, setMenu] = useState(null)
+      const [preview, setPreview] = useState(null)
       const overlayRef = useRef(null)
 
       // Menu coordinates are relative to the overlay box, so it paints at the
@@ -1305,7 +1805,7 @@ window.__ModuleLoader__.load({
               'div',
               { style: { overflow: 'auto', padding: 14, minHeight: 0 } },
               detail
-                ? h(TurnView, { target: detail, onBack: () => setDetail(null) })
+                ? h(TurnView, { target: detail, onBack: () => setDetail(null), onPreview: setPreview })
                 : h(
                     'div',
                     { style: { display: 'grid', gap: 8 } },
@@ -1385,8 +1885,8 @@ window.__ModuleLoader__.load({
                             ),
                             h(
                               'div',
-                              { style: { fontSize: 12.5, lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } },
-                              row.summary || '—',
+                              { style: { fontSize: 12.5, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } },
+                              formatSummary(row.summary),
                             ),
                             Object.keys(row.tags || {}).length
                               ? h(
@@ -1454,6 +1954,9 @@ window.__ModuleLoader__.load({
             ),
           ),
         ),
+        preview
+          ? h(Lightbox, { key: preview.attachmentId, image: preview, onClose: () => setPreview(null) })
+          : null,
         menu && removeSession
           ? h(
               'div',

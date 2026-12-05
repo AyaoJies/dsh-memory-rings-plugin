@@ -15,6 +15,7 @@ const SCHEMA_VERSION = 1
 const HOUR_MS = 3_600_000
 const STEP_LIMIT = 32 * 1024
 const HOUR_TURN_LIMIT = 60
+const TOOL_PAGE_SIZE = 20
 const API_PREFIX = '/memory-rings/api'
 
 export const inject = ['tools']
@@ -115,6 +116,31 @@ function hhmm(ms) {
   return `${pad(p.h)}:${pad(p.mi)}`
 }
 
+/** Full readable timestamp: 2026-12-04 09:12:30 */
+function fmtTime(ms) {
+  const p = partsOf(ms)
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)} ${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`
+}
+
+/** Truncated hour form: 2026-12-04 09 */
+function fmtHour(ms) {
+  const p = partsOf(ms)
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)} ${pad(p.h)}`
+}
+
+/** Collapse whitespace, then cut on a character budget. */
+function clipText(text, limit) {
+  const value = String(text || '').replace(/\s+/g, ' ').trim()
+  return value.length <= limit ? { text: value, cut: false } : { text: value.slice(0, limit), cut: true }
+}
+
+/** Drop a leading date/hour label the child summary already carries. */
+function stripLeadDate(text) {
+  return String(text || '')
+    .replace(/^\s*\d{4}-\d{2}-\d{2}(?:T\d{2})?(?::\d{2}(?::\d{2})?)?\s*/, '')
+    .trim()
+}
+
 /* ------------------------------------------------------------------ *
  * Small utilities
  * ------------------------------------------------------------------ */
@@ -134,12 +160,39 @@ function textOf(content) {
   return out.join('\n').trim()
 }
 
+/** Durable image references inside one message's content blocks. */
+function imagesOf(content) {
+  if (!Array.isArray(content)) return []
+  const out = []
+  for (const block of content) {
+    if (block?.type !== 'image' || !block.attachment) continue
+    const a = block.attachment
+    const id = a.attachmentId == null ? '' : String(a.attachmentId)
+    if (!id) continue
+    out.push({
+      attachmentId: id,
+      mediaType: String(a.mediaType || ''),
+      bytes: Number(a.bytes) || 0,
+      width: Number(a.width) || 0,
+      height: Number(a.height) || 0,
+      ...(a.name ? { name: String(a.name) } : {}),
+    })
+  }
+  return out
+}
+
 function safeJson(value, fallback) {
   try {
     return JSON.parse(value)
   } catch {
     return fallback
   }
+}
+
+/** Parsed image list, tolerant of a NULL/empty column. */
+function imageList(value) {
+  const parsed = safeJson(value, [])
+  return Array.isArray(parsed) ? parsed : []
 }
 
 function briefOfTurn(row) {
@@ -309,13 +362,14 @@ class Store {
         `UPDATE session SET memory_enabled = ?, memory_source = 'user' WHERE session_id = ?`,
       ),
       upsertTurn: db.prepare(
-        `INSERT INTO turn (session_id, turn_no, requested_at, completed_at, bucket_hour, status, user_text, assistant_text, step_count, tool_names, tags_text, schema_version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO turn (session_id, turn_no, requested_at, completed_at, bucket_hour, status, user_text, assistant_text, step_count, tool_names, tags_text, images, schema_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(session_id, turn_no) DO UPDATE SET
            requested_at = excluded.requested_at, completed_at = excluded.completed_at,
            bucket_hour = excluded.bucket_hour, status = excluded.status,
            user_text = excluded.user_text, assistant_text = excluded.assistant_text,
            step_count = excluded.step_count, tool_names = excluded.tool_names,
+           images = excluded.images,
            revision = turn.revision + 1`,
       ),
       turnPk: db.prepare(`SELECT turn_pk FROM turn WHERE session_id = ? AND turn_no = ?`),
@@ -447,6 +501,12 @@ async function openDatabase(file) {
   db.exec('PRAGMA synchronous = NORMAL')
   db.exec('PRAGMA foreign_keys = OFF')
   for (const sql of DDL) db.exec(sql)
+  try {
+    const columns = db.prepare('PRAGMA table_info(turn)').all().map((column) => column.name)
+    if (!columns.includes('images')) db.exec('ALTER TABLE turn ADD COLUMN images TEXT')
+  } catch {
+    /* older databases upgrade in place; failures leave images unavailable */
+  }
 
   let tokenizer = 'trigram'
   try {
@@ -623,6 +683,7 @@ export function apply(ctx) {
         requestedAt: null,
         userParts: [],
         assistantParts: [],
+        images: [],
         steps: [],
         tools: new Set(),
         startedAt: null,
@@ -638,6 +699,7 @@ export function apply(ctx) {
       requestedAt: null,
       userParts: [],
       assistantParts: [],
+      images: [],
       steps: [],
       tools: new Set(),
       startedAt: Date.now(),
@@ -707,6 +769,7 @@ export function apply(ctx) {
       }
       case 'user/message': {
         const buf = bufferFor(sid)
+        for (const image of imagesOf(data.content)) buf.images.push({ ...image, role: 'user' })
         const text = textOf(data.content)
         if (text) {
           buf.userParts.push(text)
@@ -716,6 +779,7 @@ export function apply(ctx) {
       }
       case 'assistant/message': {
         const buf = bufferFor(sid)
+        for (const image of imagesOf(data.message?.content)) buf.images.push({ ...image, role: 'assistant' })
         const text = textOf(data.message?.content)
         if (text) buf.assistantParts.push(text)
         if (typeof data.turn === 'number' && buf.turn == null) buf.turn = data.turn
@@ -769,7 +833,11 @@ export function apply(ctx) {
 
   function persistTurn(sessionId, turnNo, buf, status, endedAt, options = {}) {
     if (!store) return
-    const userText = buf.userParts.join('\n').trim()
+    const images = Array.isArray(buf.images) ? buf.images : []
+    const hasUserImage = images.some((image) => image.role === 'user')
+    // An image-only message still has to leave a trace in the text columns so
+    // summaries, tags and the repair pass can see that something was sent.
+    const userText = buf.userParts.join('\n').trim() || (hasUserImage ? '［图片］' : '')
     const assistantText = truncate(buf.assistantParts.join('\n').trim(), 64 * 1024).text
     if (!userText && !assistantText) return
     const requestedAt = buf.requestedAt ?? buf.startedAt ?? endedAt
@@ -789,6 +857,7 @@ export function apply(ctx) {
           buf.steps.length,
           JSON.stringify([...buf.tools]),
           '',
+          JSON.stringify(images),
           SCHEMA_VERSION,
         )
         const row = store.stmt.turnPk.get(sessionId, turnNo)
@@ -911,7 +980,7 @@ export function apply(ctx) {
     const answer = options.heuristicOnly
       ? null
       : await askModel(
-          '你在为一小时的对话记忆写摘要。输入是这一小时每一轮的完整提问与回答，按时间顺序排列。按轮次逐条输出：每条占一行，以 HH:mm 开头，一行说清这一轮做了什么、结论如何；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测。',
+          '你在为一小时的对话记忆写摘要。输入是这一小时每一轮的完整提问与回答，按时间顺序排列。按轮次逐条输出：每条占一行，以 HH:mm 开头，一行说清这一轮做了什么、结论如何；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测；输入已带时间标签，输出不要再重复日期前缀。',
           `这一小时的轮次原文：\n\n${lines}`,
           1600,
         )
@@ -943,7 +1012,7 @@ export function apply(ctx) {
     // Every hour summary is labelled with the hour it covers and passed in full.
     const promptLines = hours
       .filter((h) => h.summary)
-      .map((h) => `【${labelOf(h.bucket_start, 'hour')}】\n${h.summary}`)
+      .map((h) => `【${labelOf(h.bucket_start, 'hour')}】\n${oneLine(stripLeadDate(h.summary))}`)
       .join('\n\n')
     const ruleLines = hours
       .filter((h) => h.summary)
@@ -952,7 +1021,7 @@ export function apply(ctx) {
     const answer = options.heuristicOnly
       ? null
       : await askModel(
-          '你在为一天的对话记忆写摘要。输入按小时分段，每段以【YYYY-MM-DDTHH】标注所属小时。按小时逐条输出：每条占一行，以该小时的标签“YYYY-MM-DDTHH”开头，一行说清这一小时做了什么、结论如何；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测。',
+          '你在为一天的对话记忆写摘要。输入按小时分段，每段以【YYYY-MM-DDTHH】标注所属小时。每个【…】分段对应一行输出：以该小时的标签“YYYY-MM-DDTHH”开头，把这一小时的全部内容合并成一两句，不要逐条照抄输入行；每行严格不超过 256 字（超出即不合格，请删减到 256 字以内）；内容多时只保留结论、细节用“等 N 项”概括，不要罗列全部细节；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测；输入已带时间标签，输出不要再重复日期前缀。',
           `当天的小时摘要：\n\n${promptLines}`,
           1800,
         )
@@ -987,7 +1056,7 @@ export function apply(ctx) {
     }
     const promptLines = days
       .filter((d) => d.summary)
-      .map((d) => `【${labelOf(d.bucket_start, 'day')}】\n${d.summary}`)
+      .map((d) => `【${labelOf(d.bucket_start, 'day')}】\n${oneLine(stripLeadDate(d.summary))}`)
       .join('\n\n')
     const ruleLines = days
       .filter((d) => d.summary)
@@ -996,7 +1065,7 @@ export function apply(ctx) {
     const answer = options.heuristicOnly
       ? null
       : await askModel(
-      '你在为一个月的对话记忆写摘要。输入按天分段，每段以【YYYY-MM-DD】标注所属日期。按天逐条输出：每条占一行，以该天的标签“YYYY-MM-DD”开头，一行说清这一天做了什么、结论如何；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测。',
+      '你在为一个月的对话记忆写摘要。输入按天分段，每段以【YYYY-MM-DD】标注所属日期。每个【…】分段对应一行输出：以该天的标签“YYYY-MM-DD”开头，把这一天的全部内容合并成一两句，不要逐条照抄输入行；每行严格不超过 256 字（超出即不合格，请删减到 256 字以内）；内容多时只保留结论、细节用“等 N 项”概括，不要罗列全部细节；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测；输入已带时间标签，输出不要再重复日期前缀。',
       `当月的日摘要：\n\n${promptLines}`,
       2400,
     )
@@ -1024,7 +1093,7 @@ export function apply(ctx) {
     const turnCount = months.reduce((sum, row) => sum + row.turn_count, 0)
     const promptLines = months
       .filter((m) => m.summary)
-      .map((m) => `【${labelOf(m.bucket_start, 'month')}】\n${m.summary}`)
+      .map((m) => `【${labelOf(m.bucket_start, 'month')}】\n${oneLine(stripLeadDate(m.summary))}`)
       .join('\n\n')
     const ruleLines = months
       .filter((m) => m.summary)
@@ -1033,7 +1102,7 @@ export function apply(ctx) {
     const answer = options.heuristicOnly
       ? null
       : await askModel(
-      '你在为一年的对话记忆写摘要。输入按月分段，每段以【YYYY-MM】标注所属月份。按月逐条输出：每条占一行，以该月的标签“YYYY-MM”开头，一行说清这个月做了什么、结论如何；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测。',
+      '你在为一年的对话记忆写摘要。输入按月分段，每段以【YYYY-MM】标注所属月份。每个【…】分段对应一行输出：以该月的标签“YYYY-MM”开头，把这一个月的全部内容合并成一两句，不要逐条照抄输入行；每行严格不超过 256 字（超出即不合格，请删减到 256 字以内）；内容多时只保留结论、细节用“等 N 项”概括，不要罗列全部细节；顺序与时间一致；最后可加一行“小结：…”。只写事实，保留文件与命令原名，不要评价、不要推测；输入已带时间标签，输出不要再重复日期前缀。',
       `当月的月摘要：\n\n${promptLines}`,
       3000,
     )
@@ -1063,6 +1132,22 @@ export function apply(ctx) {
     const session = store.stmt.getSession.get(sessionId)
     if (!session || !session.memory_enabled) return
     const now = Date.now()
+    // A bucket first built while its period was still open stays "partial"
+    // unless something flips it later. Close those cheaply: the content is
+    // already final, only the status lags behind the clock.
+    try {
+      const stale = store.db
+        .prepare(`SELECT dimension, bucket_start FROM bucket WHERE session_id = ? AND status != 'complete' AND bucket_end <= ? AND dirty = 0`)
+        .all(sessionId, now)
+      if (stale.length) {
+        const close = store.db.prepare(
+          `UPDATE bucket SET status = 'complete' WHERE session_id = ? AND dimension = ? AND bucket_start = ?`,
+        )
+        for (const row of stale) close.run(sessionId, row.dimension, row.bucket_start)
+      }
+    } catch {
+      /* status repair is best-effort */
+    }
     // Include the hour in progress so the newest turns are visible right away.
     const limit = startOf(now, 'hour') + HOUR_MS
     // A missed model upgrade is a later concern: creating the bucket (rule-based)
@@ -1155,9 +1240,10 @@ export function apply(ctx) {
   /* ---------------- repair ---------------- */
 
   /** Recover one turn's user text from the durable session log. */
-  function turnUserTextFromEvents(events, turnNo) {
+  function turnContentFromEvents(events, turnNo) {
     let inside = false
     let text = ''
+    const images = []
     for (const event of events || []) {
       const data = event?.data || {}
       if (event?.type === 'turn/start') {
@@ -1169,26 +1255,35 @@ export function apply(ctx) {
       if (event?.type === 'user/message') {
         const chunk = textOf(data.content)
         if (chunk) text += (text ? '\n' : '') + chunk
+        for (const image of imagesOf(data.content)) images.push({ ...image, role: 'user' })
+      } else if (event?.type === 'assistant/message') {
+        for (const image of imagesOf(data.message?.content)) images.push({ ...image, role: 'assistant' })
       }
     }
-    return text.trim()
+    return { text: text.trim(), images }
   }
 
   async function repairTurnUser(sessionId, turnNo) {
     const query = ctx.get?.('sessionQuery')
     if (!query || typeof query.readSession !== 'function' || !store) return false
     const row = store.stmt.turnByNo.get(sessionId, turnNo)
-    if (!row || String(row.user_text || '').trim()) return false
+    if (!row) return false
+    const storedText = String(row.user_text || '').trim()
+    const storedImages = imageList(row.images)
+    const hasText = Boolean(storedText) && storedText !== '［图片］'
+    if (hasText && storedImages.length) return false
     try {
       const snapshot = await query.readSession(sessionId)
-      const text = turnUserTextFromEvents(snapshot.events || [], turnNo)
-      if (!text) return false
-      const updateTurn = store.db.prepare(`UPDATE turn SET user_text = ? WHERE turn_pk = ?`)
+      const { text, images } = turnContentFromEvents(snapshot.events || [], turnNo)
+      const nextText = hasText ? storedText : text || (images.some((image) => image.role === 'user') ? '［图片］' : storedText)
+      const nextImages = storedImages.length ? storedImages : images
+      if (!nextText && !nextImages.length) return false
+      const updateTurn = store.db.prepare(`UPDATE turn SET user_text = ?, images = ? WHERE turn_pk = ?`)
       const markDirty = store.db.prepare(
         `UPDATE bucket SET dirty = 1 WHERE session_id = ? AND dimension = 'hour' AND bucket_start = ?`,
       )
       store.tx(() => {
-        updateTurn.run(text, row.turn_pk)
+        updateTurn.run(nextText, JSON.stringify(nextImages), row.turn_pk)
         markDirty.run(sessionId, row.bucket_hour)
       })
       scheduleTurnSummary(sessionId, turnNo, row.turn_pk, {})
@@ -1204,7 +1299,9 @@ export function apply(ctx) {
     const rows = store.db
       .prepare(
         `SELECT session_id, turn_no FROM turn
-          WHERE (user_text IS NULL OR trim(user_text) = '') AND requested_at > ?
+          WHERE requested_at > ?
+            AND (user_text IS NULL OR trim(user_text) = '' OR trim(user_text) = '［图片］')
+            AND (images IS NULL OR trim(images) IN ('', '[]'))
           ORDER BY requested_at DESC LIMIT ?`,
       )
       .all(Date.now() - 3 * 86_400_000, limit)
@@ -1221,6 +1318,7 @@ export function apply(ctx) {
       requestedAt: null,
       userParts: [],
       assistantParts: [],
+      images: [],
       steps: [],
       tools: new Set(),
       startedAt,
@@ -1242,6 +1340,7 @@ export function apply(ctx) {
           break
         case 'user/message': {
           if (!buf) buf = emptyBuffer(event.time)
+          for (const image of imagesOf(data.content)) buf.images.push({ ...image, role: 'user' })
           const text = textOf(data.content)
           if (text) {
             buf.userParts.push(text)
@@ -1251,6 +1350,7 @@ export function apply(ctx) {
         }
         case 'assistant/message': {
           if (!buf) buf = emptyBuffer(event.time)
+          for (const image of imagesOf(data.message?.content)) buf.images.push({ ...image, role: 'assistant' })
           const text = textOf(data.message?.content)
           if (text) buf.assistantParts.push(text)
           if (typeof data.turn === 'number') turnNo = data.turn
@@ -1413,6 +1513,10 @@ export function apply(ctx) {
     if (withOriginal) {
       base.user = row.user_text
       base.assistant = row.assistant_text
+      base.images = imageList(row.images).map((image) => ({
+        ...image,
+        url: `/memory-rings/api/attachment/${encodeURIComponent(image.attachmentId)}`,
+      }))
     }
     return base
   }
@@ -1435,17 +1539,60 @@ export function apply(ctx) {
     return { ok: true, sessionId }
   }
 
+  /**
+   * Resolve which sessions a read touches. `sessionId` wins; passing both is a
+   * caller mistake we report instead of silently picking one.
+   */
+  function resolveToolTarget(args, currentSessionId) {
+    if (args?.sessionId && args?.includeOtherSessions) {
+      return {
+        error: {
+          ok: false,
+          reason: 'conflicting-arguments',
+          hint: 'Pass either sessionId or includeOtherSessions, never both.',
+        },
+      }
+    }
+    if (args?.sessionId) return { sessionId: String(args.sessionId), explicit: true }
+    if (args?.includeOtherSessions) return { all: true }
+    return { sessionId: currentSessionId, explicit: false }
+  }
+
+  /** One page of a list result; `hasMore` is decided by the page cursor. */
+  function pageOf(items, page) {
+    const total = items.length
+    const lastPage = Math.max(1, Math.ceil(total / TOOL_PAGE_SIZE))
+    const current = Math.min(Math.max(1, Math.floor(Number(page) || 1)), lastPage)
+    const start = (current - 1) * TOOL_PAGE_SIZE
+    return {
+      rows: items.slice(start, start + TOOL_PAGE_SIZE),
+      page: current,
+      total,
+      hasMore: start + TOOL_PAGE_SIZE < total,
+    }
+  }
+
+  /** Human-readable session label for cross-session results. */
+  function sessionLabel(sessionId) {
+    return cachedTitle(sessionId) || fallbackTitle(sessionId) || null
+  }
+
   const tools = [
     {
       name: 'memory_bucket_ymd',
       description:
-        'Read one condensed memory bucket for a year, month, or day. Use when the user refers to a past period ("上周三", "上个月", "10 月") and asks what was discussed or decided then. Returns the stored bucket record: summary, key points, tags, and counts. Only one bucket per call; it never returns message originals — use memory_turn for those. Searches the current session by default; when the user is asking about history from other conversations, pass includeOtherSessions=true and each result carries its sessionId.',
+        'Read the condensed summary of one year, month, or day. Use when the user refers to a past period ("上周三", "上个月", "10 月") and asks what was discussed or decided then. Returns the summary text only. Default scope is the current session; pass includeOtherSessions=true to read every session, or sessionId to read one specific session. Cross-session results are paged 20 per page: each entry carries sessionId and title, and the reply carries page, total and hasMore (pass page=2, 3, … to continue). Never pass both sessionId and includeOtherSessions.',
       parameters: {
         type: 'object',
         properties: {
           dimension: { type: 'string', enum: ['year', 'month', 'day'], description: 'Bucket granularity.' },
-          value: { type: 'string', description: 'Bucket label: "2026" for year, "2026-11" for month, "2026-11-27" for day.' },
-          includeOtherSessions: { type: 'boolean', description: 'Search every session instead of the current one. Default false.' },
+          value: {
+            type: 'string',
+            description: 'Period key in the same shape as the dimension: "2026" for year, "2026-11" for month, "2026-11-27" for day.',
+          },
+          sessionId: { type: 'string', description: 'Read exactly this session. Omit to read the current session.' },
+          includeOtherSessions: { type: 'boolean', description: 'Read every session. Omit to read the current session only.' },
+          page: { type: 'number', description: 'List results come 20 per page; pass 2, 3, … while hasMore is true.' },
         },
         required: ['dimension', 'value'],
         additionalProperties: false,
@@ -1455,24 +1602,36 @@ export function apply(ctx) {
         const { sessionId } = toolContext(exec)
         const gate = memoryAllowed(sessionId)
         if (!gate.ok) return { ok: false, reason: gate.reason }
+        const target = resolveToolTarget(args, sessionId)
+        if (target.error) return target.error
         const dimension = String(args?.dimension || 'day')
         const start = parseLabel(args?.value, dimension)
         if (start == null) return { ok: false, reason: 'invalid-value' }
-        if (args?.includeOtherSessions) {
+
+        if (target.all) {
           const rows = allSessionsBuckets(dimension, start)
+            .map((bucket) => ({
+              sessionId: bucket.sessionId,
+              ...(sessionLabel(bucket.sessionId) ? { title: sessionLabel(bucket.sessionId) } : {}),
+              summary: bucket.summary,
+            }))
+            .sort((a, b) => String(a.title || a.sessionId).localeCompare(String(b.title || b.sessionId)))
           if (!rows.length) return { ok: false, reason: 'empty' }
-          return { ok: true, buckets: rows }
+          const slice = pageOf(rows, args?.page)
+          return { ok: true, buckets: slice.rows, page: slice.page, total: slice.total, hasMore: slice.hasMore }
         }
-        const row = bucketOf(sessionId, dimension, start)
-        if (row) return { ok: true, bucket: pickBucketFields(row) }
-        // Stay inside the current session by default. Tell the caller that the
-        // same bucket may exist in other sessions, and that opting in is one flag.
+
+        const row = bucketOf(target.sessionId, dimension, start)
+        if (row) return { ok: true, summary: row.summary }
+        // An explicit sessionId means the caller already chose the scope, so an
+        // empty result is final; only the default scope suggests other sessions.
+        if (target.explicit) return { ok: false, reason: 'empty' }
         const elsewhere = allSessionsBuckets(dimension, start).filter((bucket) => bucket.sessionId !== sessionId)
         return {
           ok: false,
           reason: 'empty',
           sessionOnly: true,
-          hint: 'No bucket for that period in this session. Pass includeOtherSessions=true to search every session.',
+          hint: 'No bucket for that period in this session. Pass includeOtherSessions=true to search every session, or sessionId to read one specific session.',
           ...(elsewhere.length ? { otherSessionsWithData: elsewhere.length } : {}),
         }
       },
@@ -1480,13 +1639,15 @@ export function apply(ctx) {
     {
       name: 'memory_hour',
       description:
-        'Read hourly memory buckets over a time range of at most 24 hours. Returns one digest per hour (summary, tags, turn list). When the range narrows to a single hour, the original messages of that hour are included. Use it to locate "three hours ago" or "this morning" conversations before reading details. Searches the current session by default; pass includeOtherSessions=true to search every session.',
+        'Read hourly memory summaries over a range of at most 24 hours. For several hours it returns one entry per hour (time + summary); with includeOtherSessions=true every entry also carries sessionId and title. For a single hour in one session it returns that hour\'s summary plus one row per turn: turnNo, the local time the user sent it, and the first 100 characters of the user input (truncated=true when cut). Cross-session single-hour returns summaries only. Lists are paged 20 per page and the reply carries page, total and hasMore (pass page=2, 3, … to continue). Times are local "yyyy-MM-dd HH:mm:ss" (hours use "yyyy-MM-dd HH"). Never pass both sessionId and includeOtherSessions.',
       parameters: {
         type: 'object',
         properties: {
           startHour: { type: 'string', description: 'First hour, "yyyy-MM-dd HH".' },
-          endHour: { type: 'string', description: 'Last hour (inclusive), same format. Defaults to startHour.' },
-          includeOtherSessions: { type: 'boolean', description: 'Search every session instead of the current one. Default false.' },
+          endHour: { type: 'string', description: 'Last hour, inclusive, same format. Defaults to startHour.' },
+          sessionId: { type: 'string', description: 'Read exactly this session. Omit to read the current session.' },
+          includeOtherSessions: { type: 'boolean', description: 'Read every session. Omit to read the current session only.' },
+          page: { type: 'number', description: 'List results come 20 per page; pass 2, 3, … while hasMore is true.' },
         },
         required: ['startHour'],
         additionalProperties: false,
@@ -1496,6 +1657,8 @@ export function apply(ctx) {
         const { sessionId } = toolContext(exec)
         const gate = memoryAllowed(sessionId)
         if (!gate.ok) return { ok: false, reason: gate.reason }
+        const target = resolveToolTarget(args, sessionId)
+        if (target.error) return target.error
         const from = parseLabel(args?.startHour, 'hour')
         const toRaw = args?.endHour ? parseLabel(args.endHour, 'hour') : from
         if (from == null || toRaw == null) return { ok: false, reason: 'invalid-range' }
@@ -1503,54 +1666,95 @@ export function apply(ctx) {
         if (to - from >= 24 * HOUR_MS) return { ok: false, reason: 'range-too-wide', limitHours: 24 }
 
         const rows = []
-        if (args?.includeOtherSessions) {
+        if (target.all) {
           for (const session of store.stmt.listSessions.all(500)) {
             rows.push(...store.stmt.bucketsBetween.all(session.session_id, 'hour', from, to + HOUR_MS))
           }
         } else {
-          rows.push(...store.stmt.bucketsBetween.all(sessionId, 'hour', from, to + HOUR_MS))
+          rows.push(...store.stmt.bucketsBetween.all(target.sessionId, 'hour', from, to + HOUR_MS))
         }
         if (!rows.length) {
+          if (target.all || target.explicit) return { ok: false, reason: 'empty' }
           let elsewhere = 0
-          if (!args?.includeOtherSessions) {
-            for (const session of store.stmt.listSessions.all(500)) {
-              if (session.session_id === sessionId) continue
-              elsewhere += store.stmt.bucketsBetween.all(session.session_id, 'hour', from, to + HOUR_MS).length
-            }
+          for (const session of store.stmt.listSessions.all(500)) {
+            if (session.session_id === sessionId) continue
+            elsewhere += store.stmt.bucketsBetween.all(session.session_id, 'hour', from, to + HOUR_MS).length
           }
           return {
             ok: false,
             reason: 'empty',
-            sessionOnly: !args?.includeOtherSessions,
-            hint: 'No hourly bucket in this session for that range. Pass includeOtherSessions=true to search every session.',
+            sessionOnly: true,
+            hint: 'No hourly bucket in this session for that range. Pass includeOtherSessions=true to search every session, or sessionId to read one specific session.',
             ...(elsewhere ? { otherSessionsWithData: elsewhere } : {}),
           }
         }
-        const buckets = rows.map(pickBucketFields)
-        if (args?.includeOtherSessions) {
-          for (const bucket of buckets) bucket.searchedAllSessions = true
+
+        const singleHour = to === from
+        if (singleHour && !target.all) {
+          const turns = store.stmt.turnsBetween.all(target.sessionId, from, from + HOUR_MS, 1000)
+          const slice = pageOf(
+            turns.map((row) => {
+              const clipped = clipText(row.user_text, 100)
+              return {
+                turnNo: row.turn_no,
+                time: fmtTime(row.requested_at),
+                user: clipped.text,
+                ...(clipped.cut ? { truncated: true } : {}),
+              }
+            }),
+            args?.page,
+          )
+          return {
+            ok: true,
+            time: fmtHour(from),
+            summary: rows[0].summary,
+            turns: slice.rows,
+            page: slice.page,
+            total: slice.total,
+            hasMore: slice.hasMore,
+          }
         }
-        if (buckets.length === 1) {
-          const turns = store.stmt.turnsBetween.all(rows[0].session_id || sessionId, from, to + HOUR_MS, HOUR_TURN_LIMIT)
-          buckets[0].turns = turns.map((row) => pickTurnFields(row, true))
-        }
-        return { ok: true, buckets }
+
+        const hours = rows
+          .map((row) => ({
+            time: fmtHour(row.bucket_start),
+            summary: row.summary,
+            ...(target.all
+              ? {
+                  sessionId: row.session_id,
+                  ...(sessionLabel(row.session_id) ? { title: sessionLabel(row.session_id) } : {}),
+                }
+              : {}),
+          }))
+          .sort(
+            (a, b) =>
+              a.time.localeCompare(b.time) ||
+              String(a.title || a.sessionId || '').localeCompare(String(b.title || b.sessionId || '')),
+          )
+        const slice = pageOf(hours, args?.page)
+        return { ok: true, hours: slice.rows, page: slice.page, total: slice.total, hasMore: slice.hasMore }
       },
     },
     {
       name: 'memory_turn',
       description:
-        'Read original turn records: by turn number, by a turn-number range, or by a time range. Use it after locating an hour or day and needing the exact words, or when the user names a turn. Returns user input and assistant answer per turn. Searches the current session by default; pass includeOtherSessions=true to search every session.',
+        'Read original turn records by turn number. Pass turnNos as an array (1–50 entries). A single number returns that turn\'s user input and assistant answer only; add includeSteps=true to also get status, summary, tags and every tool call/result with its own time. Several numbers always return just turnNo, time, user and assistant. Results come 20 per page (page, total, hasMore); missing numbers are reported in missing. sessionId reads another session; omit it to read the current one.',
       parameters: {
         type: 'object',
         properties: {
-          turnNo: { type: 'number', description: 'Exact turn number in this session.' },
-          fromTurnNo: { type: 'number', description: 'First turn number of a range.' },
-          toTurnNo: { type: 'number', description: 'Last turn number of a range (inclusive).' },
-          from: { type: 'string', description: 'Range start, "yyyy-MM-dd HH:mm" or "yyyy-MM-dd".' },
-          to: { type: 'string', description: 'Range end, exclusive.' },
-          includeOtherSessions: { type: 'boolean', description: 'Search every session instead of the current one. Default false.' },
+          turnNos: {
+            type: 'array',
+            items: { type: 'number' },
+            description: 'Turn numbers to read, e.g. [3] or [3,7,20]. At most 50.',
+          },
+          sessionId: { type: 'string', description: 'Read exactly this session. Omit to read the current session.' },
+          includeSteps: {
+            type: 'boolean',
+            description: 'Single turn only: include tool calls and results. Default false. Ignored when several turn numbers are passed.',
+          },
+          page: { type: 'number', description: 'Results come 20 per page; pass 2, 3, … while hasMore is true.' },
         },
+        required: ['turnNos'],
         additionalProperties: false,
       },
       output: textOutput(),
@@ -1558,42 +1762,53 @@ export function apply(ctx) {
         const { sessionId } = toolContext(exec)
         const gate = memoryAllowed(sessionId)
         if (!gate.ok) return { ok: false, reason: gate.reason }
-        const withOriginal = true
-        if (typeof args?.turnNo === 'number') {
-          const row = store.stmt.turnByNo.get(sessionId, args.turnNo)
-          if (!row) return { ok: false, reason: 'empty' }
-          return { ok: true, turns: [withSteps(row, withOriginal)] }
+        const targetSession = args?.sessionId ? String(args.sessionId) : sessionId
+
+        const raw = Array.isArray(args?.turnNos) ? args.turnNos : []
+        const wanted = [...new Set(raw.filter((value) => typeof value === 'number' && Number.isFinite(value)))].sort(
+          (a, b) => a - b,
+        )
+        if (!wanted.length) {
+          return { ok: false, reason: 'missing-criteria', hint: 'Pass turnNos: [3] or [3,7,20].' }
         }
-        if (typeof args?.fromTurnNo === 'number') {
-          const toTurnNo = typeof args.toTurnNo === 'number' ? args.toTurnNo : args.fromTurnNo
-          const rows = store.stmt.turnsByRange.all(sessionId, args.fromTurnNo, toTurnNo, 50)
-          if (!rows.length) return { ok: false, reason: 'empty' }
-          return { ok: true, turns: rows.map((row) => withSteps(row, withOriginal)) }
+        if (wanted.length > 50) return { ok: false, reason: 'too-many-turns', limit: 50 }
+
+        const rows = []
+        const missing = []
+        for (const turnNo of wanted) {
+          const row = store.stmt.turnByNo.get(targetSession, turnNo)
+          if (row) rows.push(row)
+          else missing.push(turnNo)
         }
-        if (args?.from) {
-          const from = parseInstant(args.from)
-          const to = args.to ? parseInstant(args.to) : from + 86400000
-          if (from == null || to == null) return { ok: false, reason: 'invalid-range' }
-          if (args?.includeOtherSessions) {
-            const rows = store.stmt.globalTurnsByTime.all(from, to, 50)
-            return rows.length
-              ? { ok: true, turns: rows.map((row) => withSteps(row, withOriginal)), searchedAllSessions: true }
-              : { ok: false, reason: 'empty' }
-          }
-          const own = store.stmt.turnsByTime.all(sessionId, from, to, 50)
-          if (own.length) return { ok: true, turns: own.map((row) => withSteps(row, withOriginal)) }
-          const elsewhere = store.stmt.globalTurnsByTime
-            .all(from, to, 50)
-            .filter((row) => row.session_id !== sessionId).length
-          return {
-            ok: false,
-            reason: 'empty',
-            sessionOnly: true,
-            hint: 'No turn in this session for that range. Pass includeOtherSessions=true to search every session.',
-            ...(elsewhere ? { otherSessionsWithData: elsewhere } : {}),
-          }
+        if (!rows.length) return { ok: false, reason: 'empty', ...(missing.length ? { missing } : {}) }
+
+        if (wanted.length === 1) {
+          const row = rows[0]
+          const detail = args?.includeSteps
+            ? fullTurn(row)
+            : {
+                turnNo: row.turn_no,
+                time: fmtTime(row.requested_at),
+                user: row.user_text,
+                assistant: row.assistant_text,
+              }
+          return { ok: true, turn: detail, ...(missing.length ? { missing } : {}) }
         }
-        return { ok: false, reason: 'missing-criteria' }
+
+        const slice = pageOf(rows, args?.page)
+        return {
+          ok: true,
+          turns: slice.rows.map((row) => ({
+            turnNo: row.turn_no,
+            time: fmtTime(row.requested_at),
+            user: row.user_text,
+            assistant: row.assistant_text,
+          })),
+          page: slice.page,
+          total: slice.total,
+          hasMore: slice.hasMore,
+          ...(missing.length ? { missing } : {}),
+        }
       },
     },
     {
@@ -1626,6 +1841,32 @@ export function apply(ctx) {
       truncated: Boolean(step.truncated),
     }))
     return base
+  }
+
+  /** Everything we can return about one turn, with readable timestamps. */
+  function fullTurn(row) {
+    return {
+      turnNo: row.turn_no,
+      time: fmtTime(row.requested_at),
+      status: row.status,
+      summary: row.summary,
+      tags: tagsOf(row),
+      sessionId: row.session_id,
+      user: row.user_text,
+      assistant: row.assistant_text,
+      images: imageList(row.images).map((image) => ({
+        ...image,
+        url: `/memory-rings/api/attachment/${encodeURIComponent(image.attachmentId)}`,
+      })),
+      steps: store.stmt.stepsOf.all(row.turn_pk).map((step) => ({
+        no: step.step_no,
+        kind: step.kind,
+        time: fmtTime(step.at),
+        tool: step.tool_name,
+        content: step.content,
+        truncated: Boolean(step.truncated),
+      })),
+    }
   }
 
   function allSessionsBuckets(dimension, start) {
@@ -1677,8 +1918,11 @@ export function apply(ctx) {
       text: [
         '对话记忆（Memory rings）：memory_bucket_ymd / memory_hour / memory_turn 可以回忆过去的对话，memory_now 返回一行当前时间。',
         '用户用相对时间说话（「上个月」「三天前」「今天上午」）时，先用 memory_now 取到当前时间，再据此推算查询区间，不要自己猜日期。',
-        '这三个检索工具默认只查当前会话；如果问的是可能发生在其他会话的历史，先按默认查一次，查不到（返回 reason=empty 且带 sessionOnly）时，',
-        '把 includeOtherSessions 设为 true 再查一次，结果里的 sessionId 表示那段对话属于哪个会话。',
+        '三个检索工具默认只查当前会话。memory_bucket_ymd 与 memory_hour 可传 includeOtherSessions=true 查所有会话，也可传 sessionId 查指定会话；memory_turn 只能传 sessionId。',
+        'sessionId 与 includeOtherSessions 不能同时传，同时传会返回 reason=conflicting-arguments，需要改成一个再重试。',
+        '年月日只返回摘要；小时查询在单会话单小时时会额外给出每轮的用户输入（前 100 字）、时间和轮次号。',
+        'memory_turn 用 turnNos 数组读取轮次：只传一个编号默认返回用户输入与模型输出，加 includeSteps=true 才附带工具调用与结果；传多个编号时永远只返回用户输入与模型输出。',
+        '列表结果分页返回（page、total、hasMore），需要更多时把 page 加一继续取。',
         '回答时请写明内容来自哪个会话、大概什么时间；只讲检索到的事实。',
       ].join(''),
     })
@@ -1749,6 +1993,73 @@ export function apply(ctx) {
           }
           if (route === '/usage' && method === 'GET') {
             return send(200, { ok: true, tokens: cfg.tokensSpentToday(), budget: cfg.dailyTokenBudget() })
+          }
+          if (route === '/repair' && method === 'POST') {
+            const pendingRows = store.db
+              .prepare(
+                `SELECT session_id, turn_no FROM turn
+                  WHERE (user_text IS NULL OR trim(user_text) = '' OR trim(user_text) = '［图片］')
+                    AND (images IS NULL OR trim(images) IN ('', '[]'))
+                  ORDER BY requested_at DESC LIMIT 200`,
+              )
+              .all()
+            const before = pendingRows.length
+            const probe = {}
+            if (pendingRows.length) {
+              const first = pendingRows[0]
+              probe.sessionId = first.session_id
+              probe.turnNo = first.turn_no
+              try {
+                const query = ctx.get?.('sessionQuery')
+                if (!query || typeof query.readSession !== 'function') probe.error = 'no-session-query'
+                else {
+                  const snapshot = await query.readSession(first.session_id)
+                  probe.events = (snapshot.events || []).length
+                  const content = turnContentFromEvents(snapshot.events || [], first.turn_no)
+                  probe.textLength = content.text.length
+                  probe.imageCount = content.images.length
+                }
+              } catch (error) {
+                probe.error = String(error?.message || error)
+              }
+            }
+            await repairEmptyTurns(200)
+            const after = store.db
+              .prepare(
+                `SELECT COUNT(*) AS n FROM turn
+                  WHERE (user_text IS NULL OR trim(user_text) = '' OR trim(user_text) = '［图片］')
+                    AND (images IS NULL OR trim(images) IN ('', '[]'))`,
+              )
+              .get().n
+            return send(200, { ok: true, pendingBefore: before, pendingAfter: after, probe })
+          }
+          if (route.startsWith('/attachment/') && method === 'GET') {
+            const attachmentId = decodeURIComponent(route.slice('/attachment/'.length))
+            const attachments = ctx.get?.('attachments')
+            if (!attachments || !attachmentId) return send(404, { ok: false, reason: 'attachment-unavailable' })
+            const owner = store.db.prepare('SELECT images FROM turn WHERE images LIKE ? LIMIT 1').get(`%${attachmentId}%`)
+            const ref = imageList(owner?.images).find((image) => image.attachmentId === attachmentId)
+            if (!ref) return send(404, { ok: false, reason: 'not-found' })
+            let hostPath = null
+            try {
+              hostPath = typeof attachments.imageHostPath === 'function' ? attachments.imageHostPath(ref) : null
+            } catch {
+              hostPath = null
+            }
+            if (!hostPath) return send(404, { ok: false, reason: 'not-local' })
+            try {
+              const { readFile } = await import('node:fs/promises')
+              const data = await readFile(hostPath)
+              res.writeHead(200, {
+                'content-type': ref.mediaType || 'application/octet-stream',
+                'content-length': String(data.length),
+                'cache-control': 'private, max-age=3600',
+              })
+              res.end(data)
+              return undefined
+            } catch {
+              return send(404, { ok: false, reason: 'read-failed' })
+            }
           }
           if (route === '/buckets' && method === 'GET') {
             const sessionId = url.searchParams.get('sessionId') || ''
